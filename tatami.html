@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-11-25 13:00';
+  var APP_VERSION = '2026-12-01 19:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1506,11 +1506,13 @@
         applyPayloadToState(data);
       }
       normalizeLoadedData();
+      var attBack = attJournalReapply();
       lastRefreshTime = Date.now();
       resetUndoHistory();
       if (raw){ saveSnapshot(raw, 'refresh'); }
       if (showFeedback){ showToast('הנתונים עודכנו.'); }
       render();
+      if (attBack){ showToast('שוחזרו ' + attBack + ' סימוני נוכחות שלא הספיקו להישמר.'); scheduleSave(true); }
       if (merged && (healNeeded || state.hasUnsavedChanges)){ scheduleSave(true); } // push the combined result back
     }catch(e){
       if (showFeedback){ showToast('הרענון נכשל — בדוק חיבור לאינטרנט.'); }
@@ -1622,6 +1624,55 @@
     }, { passive:false });
   }
 
+  // ---- attendance safety net ----
+  // Every tick/untick is also written to a small local journal until a save is CONFIRMED on the sheet.
+  // If a save failed or the page was closed/reloaded before it landed, the ticks come back on the next load
+  // instead of silently disappearing.
+  var ATT_JOURNAL_KEY = 'tatami-att-pending';
+  function attJournalRead(){ try{ var v = JSON.parse(window.localStorage.getItem(ATT_JOURNAL_KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+  function attJournalWrite(a){ try{ window.localStorage.setItem(ATT_JOURNAL_KEY, JSON.stringify(a.slice(-600))); }catch(e){} }
+  function attJournalAdd(sid, date, on){
+    var a = attJournalRead().filter(function(x){ return !(x.s === sid && x.d === date); });
+    a.push({ s:sid, d:date, on:!!on, t:Date.now() });
+    attJournalWrite(a);
+  }
+  function attJournalConfirm(students){
+    // after a save that really landed: forget entries the saved data already reflects (and anything older than 14 days)
+    var a = attJournalRead(); if (!a.length) return;
+    var byId = {}; (students || []).forEach(function(s){ if (s && s.id) byId[s.id] = s; });
+    var keep = a.filter(function(x){
+      if (Date.now() - x.t > 14*86400000) return false;
+      var s = byId[x.s]; if (!s) return false;
+      var has = (s.attendance || []).indexOf(x.d) !== -1;
+      return has !== x.on;                       // still differs -> keep waiting
+    });
+    attJournalWrite(keep);
+  }
+  function attJournalReapply(){
+    var a = attJournalRead(), changed = 0; if (!a.length) return 0;
+    var keep = [];
+    a.forEach(function(x){
+      if (Date.now() - x.t > 14*86400000) return;
+      var s = state.students.find(function(z){ return z.id === x.s; });
+      if (!s) return;
+      s.attendance = s.attendance || [];
+      var i = s.attendance.indexOf(x.d);
+      if (x.on && i === -1){ s.attendance.push(x.d); changed++; }
+      else if (!x.on && i !== -1){ s.attendance.splice(i, 1); changed++; }
+      keep.push(x);
+    });
+    attJournalWrite(keep);
+    return changed;
+  }
+  function attRecover(){
+    var n = attJournalReapply();
+    if (n){ showToast('שוחזרו ' + n + ' סימוני נוכחות שלא הספיקו להישמר.'); scheduleSave(true); }
+    return n;
+  }
+  window.addEventListener('beforeunload', function(e){
+    if (state.hasUnsavedChanges && !state.readOnly && !state.saveBlocked){ e.preventDefault(); e.returnValue = ''; }
+  });
+
   async function loadData(){
     state.storageOk = true;
     var rawValue = null;
@@ -1688,6 +1739,7 @@
           if (!c.subject){ c.subject = 'היאבקות'; fixedAny = true; }
         });
         if (fixedAny){ saveData(); }
+        setTimeout(attRecover, 300);
       }
     }catch(e){
       if (USE_SHEETS_BACKEND && rawValue){ state.saveBlocked = { type:'corrupt' }; }  // present but unreadable: protect it
@@ -2449,6 +2501,7 @@
       throw new Error('האימות נכשל — מה שנשמר בגיליון לא תואם למה שניסינו לשמור (ייתכן שמישהו אחר שמר באותו רגע' + (payloadStr.length > 200000 ? ', או שסקריפט הגיליון עוד לא עודכן לגרסה v5.2' : '') + '). מנסה שוב.');
     }
     lastKnownServerContent = payloadStr;
+    attJournalConfirm(payload.students);
     knownServerVersion = (vd.version !== undefined) ? vd.version : null;
     saveSnapshot(payloadStr, 'auto');
     return { mergedExternal: mergedExternal };
@@ -3022,6 +3075,7 @@
     if (!s) return;
     var idx = s.attendance.indexOf(dateISO);
     if (idx === -1) s.attendance.push(dateISO); else s.attendance.splice(idx,1);
+    attJournalAdd(studentId, dateISO, idx === -1);
     scheduleSave();
   }
 
