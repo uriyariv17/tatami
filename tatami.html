@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-01 19:30';
+  var APP_VERSION = '2026-12-03 16:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -4489,6 +4489,53 @@
     box.appendChild(sc);
     return box;
   }
+  // ---- age group of a lead (פרטני / גנים / א-ג / ד-ו / נוער) ----
+  var LEAD_AGES = [ {k:'private',l:'פרטני'}, {k:'kg',l:'גנים'}, {k:'a3',l:'א-ג'}, {k:'d6',l:'ד-ו'}, {k:'teen',l:'נוער'} ];
+  function leadAgeLabel(k){ var a = LEAD_AGES.filter(function(x){ return x.k === k; })[0]; return a ? a.l : ''; }
+  function leadAgeGuess(s){
+    var g = state.groups.find(function(x){ return x.id === s.groupId; }), t = (g ? g.name : '') + ' ' + (s.classGrade || '');
+    if (/פרטני/.test(t)) return 'private';
+    if (/נוער|תיכון|חטיבה|ז['\u05f3]?-?ט|י['\u05f3]/.test(t)) return 'teen';
+    if (/גן|גנים|טרום|חובה/.test(t)) return 'kg';
+    if (/ד['\u05f3]?\s*-\s*ו|ד-ו|ה['\u05f3]|ו['\u05f3]/.test(t)) return 'd6';
+    if (/א['\u05f3]?\s*-\s*ג|א-ג|ב['\u05f3]|ג['\u05f3]/.test(t)) return 'a3';
+    return '';
+  }
+  function leadAgeOf(s){ return s.leadAge || leadAgeGuess(s) || ''; }
+  function leadAgeSelect(s){
+    var guess = leadAgeGuess(s);
+    var sel = el('select', { class:'status-select-inline', title:'קבוצת גיל של הליד' }, [
+      el('option', Object.assign({ value:'' }, !s.leadAge ? { selected:'selected' } : {}), [guess ? 'אוטומטי: ' + leadAgeLabel(guess) : 'לא נבחר'])
+    ].concat(LEAD_AGES.map(function(a){ return el('option', Object.assign({ value:a.k }, s.leadAge === a.k ? { selected:'selected' } : {}), [a.l]); })));
+    sel.addEventListener('change', function(e){ updateStudent(s.id, { leadAge:e.target.value }); });
+    return sel;
+  }
+  function renderLeadsByAge(){
+    var leads = state.students.filter(function(s){ return s.isLead && isPrimaryLead(s); });
+    var rows = LEAD_AGES.map(function(a){ return { k:a.k, l:a.l, n:0, joined:0, trial:0, rev:0, cost:0 }; });
+    rows.push({ k:'', l:'לא הוגדר', n:0, joined:0, trial:0, rev:0, cost:0 });
+    var cpl = {};
+    state.campaigns.forEach(function(c){ cpl[c.id] = campaignStats(c).cpLead || 0; });
+    leads.forEach(function(s){
+      var k = leadAgeOf(s), r = rows.filter(function(x){ return x.k === k; })[0] || rows[rows.length - 1];
+      r.n++; if (s.status === 'joined') r.joined++; if (s.status === 'trial') r.trial++;
+      r.rev += accumulatedValueFor(s) || 0;
+      var c = leadCampaignOf(s); if (c && cpl[c.id]) r.cost += cpl[c.id];
+    });
+    var fm = function(v){ return '₪' + Math.round(v).toLocaleString('he-IL'); };
+    var box = el('div', { style:'margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:10px;' });
+    box.appendChild(el('div', { style:'font-weight:bold;margin-bottom:4px;' }, ['👶 לידים לפי קבוצת גיל']));
+    box.appendChild(el('div', { style:'font-size:12.5px;color:var(--muted);margin-bottom:8px;line-height:1.6;' }, ['העלות לכל קבוצת גיל = חלק יחסי מעלות הקמפיין של כל ליד (עלות הקמפיין חלקי מספר הלידים שלו). את קבוצת הגיל בוחרים לכל ליד בטבלת הלידים; "אוטומטי" נקבע לפי שם הקבוצה או הכיתה.']));
+    var tb = el('tbody', {});
+    rows.forEach(function(r){
+      if (!r.n) return;
+      var net = r.rev - r.cost;
+      tb.appendChild(el('tr', {}, [ el('td', {}, [el('b', {}, [r.l])]), el('td', {}, [String(r.n)]), el('td', {}, [String(r.trial)]), el('td', {}, [r.joined + (r.n ? ' (' + Math.round(r.joined / r.n * 100) + '%)' : '')]), el('td', {}, [fm(r.cost)]), el('td', {}, [fm(r.rev)]), el('td', { style:'font-weight:bold;color:' + (net >= 0 ? '#2E7D32' : 'var(--accent)') + ';' }, [fm(net)]) ]));
+    });
+    var t = el('table', {}, [ el('thead', {}, [ el('tr', {}, ['קבוצת גיל', 'לידים', 'בניסיון', 'נרשמו (אחוז)', 'עלות משוערת', 'תמורה', 'נטו'].map(function(x){ return el('th', {}, [x]); })) ]), tb ]);
+    box.appendChild(el('div', { class:'table-wrap' }, [t]));
+    return box;
+  }
   function renderCampaignAnalysis(){
     var box = el('div',{class:'campaign-analysis'});
 
@@ -4501,6 +4548,7 @@
       el('div',{class:'campaign-summary-item'},[el('div',{class:'campaign-summary-label'},['נטו כולל (תמורה פחות הוצאה על פרסום)']), el('div',{class:'campaign-summary-value'+(totalNet>=0?' good':' bad')},['₪'+totalNet.toLocaleString()])])
     ]));
     box.appendChild(renderLeadsPerDay());
+    box.appendChild(renderLeadsByAge());
     var noCost = state.campaigns.filter(function(c){ return !(Number(c.cost) > 0); });
     if (noCost.length){
       box.appendChild(el('div',{class:'lead-nocamp camp-nocost-warn'},['⚠ לא הוזנה הוצאה ל' + (noCost.length === 1 ? 'קמפיין: ' : '-' + noCost.length + ' קמפיינים: ') + noCost.map(function(c){ return '"' + c.name + '"'; }).join(', ') + '. עד שתזין (בשדה "הוצאה עד כה" בשורת הקמפיין למטה), הנטו שווה לכל התמורה ונראה כמו רווח גדול.']));
@@ -4698,7 +4746,7 @@
     }
 
     var thead = el('thead',{},[ el('tr',{},[
-      el('th',{},['שם']), el('th',{},['תאריך סימון ראשוני כליד']), el('th',{},['טלפון']), el('th',{},['הערה']), el('th',{},['קבוצה']), el('th',{},['קמפיין']), el('th',{class:'col-narrow'},['תשלום חודשי (₪)']), el('th',{class:'col-narrow'},['סטטוס']), el('th',{class:'col-narrow'},['ליד']), el('th',{class:'col-narrow'},[''])
+      el('th',{},['שם']), el('th',{},['תאריך סימון ראשוני כליד']), el('th',{},['טלפון']), el('th',{},['הערה']), el('th',{},['קבוצה']), el('th',{},['קמפיין']), el('th',{},['קבוצת גיל']), el('th',{class:'col-narrow'},['תשלום חודשי (₪)']), el('th',{class:'col-narrow'},['סטטוס']), el('th',{class:'col-narrow'},['ליד']), el('th',{class:'col-narrow'},[''])
     ])]);
 
     var tbody = el('tbody',{});
@@ -4713,6 +4761,7 @@
         el('td',{},[ editableInput(s, 'note', 'הערה…', 'inline-input-wide') ]),
         el('td',{},[g ? g.name : '—']),
         el('td',{class:'lead-camp-cell'},[ leadCampaignSelect(s) ]),
+        el('td',{},[ leadAgeSelect(s) ]),
         el('td',{class:'lead-fee-cell'},[ leadFeeInput(s) ]),
         el('td',{},[ statusSelectFor(s) ]),
         el('td',{class:'att-cell'},[
@@ -8164,11 +8213,149 @@
   }
 
 
+  // ---------------------------------------------------------------
+  // Training timer: work / rest rounds, spoken in Hebrew ("התחל", "עצור"/"חילוף", counting aloud)
+  // ---------------------------------------------------------------
+  var TM_KEY = 'tatami-timer-cfg';
+  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1 };
+  var timerCfg = (function(){ try{ return Object.assign({}, TM_DEFAULT, JSON.parse(window.localStorage.getItem(TM_KEY) || '{}')); }catch(e){ return Object.assign({}, TM_DEFAULT); } })();
+  function timerSaveCfg(){ try{ window.localStorage.setItem(TM_KEY, JSON.stringify(timerCfg)); }catch(e){} }
+  var timerRun = { on:false, paused:false, t0:0, pausedAt:0, pausedTotal:0, segs:[], seg:-1, lastKey:'', iv:null, done:false, wake:null };
+  var TM_WORDS = ['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר'];
+  function timerSay(text){
+    if (!timerCfg.voice) return;
+    try{
+      if (!('speechSynthesis' in window)) return;
+      var ss = window.speechSynthesis; ss.cancel();
+      var u = new SpeechSynthesisUtterance(text); u.lang = 'he-IL'; u.rate = Number(timerCfg.rate) || 1; u.volume = 1;
+      var v = ss.getVoices().filter(function(x){ return /^he/i.test(x.lang) || /iw/i.test(x.lang); })[0];
+      if (v) u.voice = v;
+      ss.speak(u);
+    }catch(e){}
+  }
+  function timerBeep(freq, ms){
+    try{
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      timerRun.ac = timerRun.ac || new AC();
+      var o = timerRun.ac.createOscillator(), g = timerRun.ac.createGain();
+      o.frequency.value = freq; g.gain.value = 0.15; o.connect(g); g.connect(timerRun.ac.destination); o.start(); o.stop(timerRun.ac.currentTime + ms/1000);
+    }catch(e){}
+  }
+  function timerNum(n){ return n >= 0 && n <= 10 ? TM_WORDS[n] : String(n); }
+  function timerBuildSegs(){
+    var c = timerCfg, s = [], t = 0, add = function(type, d, round){ s.push({ type:type, start:t, end:t + d, d:d, round:round }); t += d; };
+    if (c.prep > 0) add('prep', c.prep, 0);
+    for (var r = 1; r <= c.rounds; r++){ add('work', c.work, r); if (r < c.rounds && c.rest > 0) add('rest', c.rest, r); }
+    return s;
+  }
+  function timerElapsed(){ return ((timerRun.paused ? timerRun.pausedAt : performance.now()) - timerRun.t0 - timerRun.pausedTotal) / 1000; }
+  function timerPaint(){
+    var q = function(id){ return document.getElementById(id); };
+    var disp = q('tmDisp'); if (!disp) return;
+    var segs = timerRun.segs, i = timerRun.seg, sg = segs[i];
+    var phase = q('tmPhase'), round = q('tmRound'), bar = q('tmBar'), box = q('tmBox');
+    if (!timerRun.on || !sg){
+      disp.textContent = timerRun.done ? '✓' : String(timerCfg.work);
+      phase.textContent = timerRun.done ? 'סיימנו! כל הכבוד' : 'מוכן';
+      round.textContent = timerRun.done ? '' : 'סבבים: ' + timerCfg.rounds;
+      bar.style.width = '0%'; box.setAttribute('data-ph', timerRun.done ? 'done' : 'idle'); return;
+    }
+    var rem = Math.max(0, Math.ceil(sg.end - timerElapsed()));
+    disp.textContent = String(rem);
+    phase.textContent = sg.type === 'work' ? 'פעילות' : (sg.type === 'rest' ? 'מנוחה – חילוף' : 'התכוננות');
+    round.textContent = sg.type === 'prep' ? 'מתחילים…' : 'סבב ' + sg.round + ' מתוך ' + timerCfg.rounds;
+    bar.style.width = Math.min(100, Math.max(0, (1 - (sg.end - timerElapsed()) / sg.d) * 100)) + '%';
+    box.setAttribute('data-ph', sg.type);
+  }
+  function timerTick(){
+    if (!timerRun.on || timerRun.paused) return;
+    var t = timerElapsed(), segs = timerRun.segs, total = segs.length ? segs[segs.length - 1].end : 0;
+    if (t >= total){ timerFinish(); return; }
+    var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
+    var sg = segs[i], rem = Math.ceil(sg.end - t);
+    if (i !== timerRun.seg){
+      var prev = segs[timerRun.seg]; timerRun.seg = i; timerRun.lastKey = '';
+      if (sg.type === 'work'){ timerSay('התחל'); timerBeep(880, 350); }
+      else if (sg.type === 'rest'){ timerSay(timerCfg.endWord); timerBeep(520, 450); }
+      else if (sg.type === 'prep'){ timerSay('התכוננו'); }
+    }
+    var key = i + ':' + rem;
+    if (key !== timerRun.lastKey){
+      var firstOfSeg = timerRun.lastKey === '';
+      timerRun.lastKey = key;
+      if (!firstOfSeg || sg.type !== 'work'){ /* numbers are spoken on every new whole second except the very first second of the segment (the command word covers it) */ }
+      if (!firstOfSeg){
+        if (sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN && rem >= 1){ timerSay(timerNum(rem)); if (rem <= 3) timerBeep(700, 120); }
+        else if (sg.type === 'rest' && timerCfg.restCount !== 'off' && rem >= 1 && (timerCfg.restCount === 'all' || rem <= 5)){ timerSay(timerNum(rem)); }
+        else if (sg.type === 'prep' && rem >= 1){ timerSay(timerNum(rem)); }
+      }
+    }
+    timerPaint();
+  }
+  function timerWake(on){
+    try{
+      if (on && navigator.wakeLock){ navigator.wakeLock.request('screen').then(function(w){ timerRun.wake = w; }).catch(function(){}); }
+      else if (!on && timerRun.wake){ timerRun.wake.release(); timerRun.wake = null; }
+    }catch(e){}
+  }
+  function timerFinish(){
+    // the last round ends with the stop word, then the closing line
+    timerRun.on = false; timerRun.done = true; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
+    timerSay(timerCfg.endWord + '. סיימנו. כל הכבוד'); timerBeep(520, 600);
+    timerPaint(); var b = document.getElementById('tmGo'); if (b) b.textContent = '▶ התחל שוב';
+  }
+  function timerStart(){
+    timerCfg.work = Math.max(1, Number(timerCfg.work) || 40); timerCfg.rounds = Math.max(1, Number(timerCfg.rounds) || 1);
+    timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false;
+    timerRun.on = true; timerRun.done = false; timerRun.seg = -1; timerRun.lastKey = '';
+    timerSay(' '); // unlocks speech on iPhone/Android (must happen inside the tap)
+    timerWake(true);
+    clearInterval(timerRun.iv); timerRun.iv = setInterval(timerTick, 100); timerTick();
+  }
+  function timerPauseToggle(){
+    if (!timerRun.on) return;
+    if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} }
+    else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; }
+  }
+  function timerReset(){
+    timerRun.on = false; timerRun.done = false; timerRun.paused = false; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
+    try{ window.speechSynthesis.cancel(); }catch(e){}
+    timerPaint();
+  }
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible' && timerRun.on && !timerRun.paused){ timerWake(true); } });
+  function renderTimerSection(app){
+    var wrap = el('div', { class:'tm-wrap' });
+    wrap.appendChild(el('style', {}, ['.tm-wrap{max-width:720px;margin:0 auto;} .tm-box{border-radius:18px;padding:18px 12px;text-align:center;color:#fff;background:#555;transition:background .2s;margin:10px 0;} .tm-box[data-ph=work]{background:#1f8f3a;} .tm-box[data-ph=rest]{background:#d9731a;} .tm-box[data-ph=prep]{background:#2d6cdf;} .tm-box[data-ph=done]{background:#7a3db8;} .tm-phase{font-size:26px;font-weight:700;} .tm-disp{font-size:min(38vw,190px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;} .tm-round{font-size:18px;opacity:.9;} .tm-barw{height:10px;background:rgba(255,255,255,.3);border-radius:6px;margin:12px 6px 0;overflow:hidden;} .tm-bar{height:100%;background:#fff;width:0;} .tm-ctl{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0;} .tm-ctl button{font-size:20px;padding:12px 26px;border-radius:12px;} .tm-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;} .tm-set label{display:flex;flex-direction:column;font-size:12.5px;gap:3px;} .tm-set input,.tm-set select{padding:8px;font-size:16px;}']));
+    wrap.appendChild(el('div', { class:'group-header' }, [ el('div', {}, [ el('h2', {}, ['⏱ טיימר אימון']), el('p', { style:'color:var(--muted);font-size:13px;margin:4px 0 0;' }, ['זמן פעילות וזמן התכוננות לסבב הבא, עם קול בעברית. כדי שהקול יעבוד: להגביר ווליום, לא להעביר למצב שקט, ולהשאיר את המסך דלוק (האפליקציה מנסה לשמור אותו דלוק).']) ]) ]));
+    var box = el('div', { class:'tm-box', id:'tmBox', 'data-ph':'idle' }, [
+      el('div', { class:'tm-phase', id:'tmPhase' }, ['מוכן']), el('div', { class:'tm-disp', id:'tmDisp' }, [String(timerCfg.work)]), el('div', { class:'tm-round', id:'tmRound' }, ['']),
+      el('div', { class:'tm-barw' }, [ el('div', { class:'tm-bar', id:'tmBar' }) ])
+    ]);
+    wrap.appendChild(box);
+    var go = el('button', { class:'btn-primary', id:'tmGo', onclick:function(){ timerStart(); this.textContent = '↻ התחל מחדש'; } }, [timerRun.on ? '↻ התחל מחדש' : '▶ התחל']);
+    var pause = el('button', { class:'btn-ghost', onclick:function(){ timerPauseToggle(); this.textContent = timerRun.paused ? '▶ המשך' : '⏸ השהה'; } }, [timerRun.paused ? '▶ המשך' : '⏸ השהה']);
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ go, pause, el('button', { class:'btn-ghost', onclick:function(){ timerReset(); go.textContent = '▶ התחל'; } }, ['↺ אפס']) ]));
+    var num = function(key, label, min){ var i = el('input', { type:'number', inputmode:'numeric', min:String(min || 0), value:String(timerCfg[key]) }); i.addEventListener('change', function(e){ timerCfg[key] = Math.max(min || 0, Number(e.target.value) || 0); timerSaveCfg(); timerPaint(); }); return el('label', {}, [label, i]); };
+    var selc = function(key, label, opts){ var s = el('select', {}, opts.map(function(o){ return el('option', Object.assign({ value:o[0] }, String(timerCfg[key]) === String(o[0]) ? { selected:'selected' } : {}), [o[1]]); })); s.addEventListener('change', function(e){ var v = e.target.value; timerCfg[key] = (v === 'true') ? true : (v === 'false' ? false : (isNaN(Number(v)) || v === '' ? v : Number(v))); timerSaveCfg(); }); return el('label', {}, [label, s]); };
+    wrap.appendChild(el('div', { class:'tm-set' }, [
+      num('work', 'זמן פעילות (שניות)', 1), num('rest', 'זמן התכוננות לסבב הבא (שניות)', 0), num('rounds', 'מספר סבבים', 1), num('prep', 'הכנה לפני תחילה (שניות)', 0),
+      selc('endWord', 'מה אומר בסוף פעילות', [['עצור', 'עצור'], ['חילוף', 'חילוף']]),
+      num('lastN', 'ספירה בקול בשניות האחרונות של הפעילות (0 = כבוי)', 0),
+      selc('restCount', 'ספירה בקול בזמן ההתכוננות', [['all', 'כל שנייה'], ['last5', '5 שניות אחרונות'], ['off', 'בלי ספירה']]),
+      selc('voice', 'קול', [['true', 'דלוק'], ['false', 'כבוי (צלילים בלבד)']]),
+      selc('rate', 'מהירות דיבור', [['0.9', 'איטי'], ['1', 'רגיל'], ['1.15', 'מהיר']])
+    ]));
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerSay('התחל. שלוש, שתיים, אחת. עצור'); } }, ['🔊 בדיקת קול']) ]));
+    app.appendChild(wrap);
+    setTimeout(timerPaint, 0);
+  }
+
   function renderTechModeBar(){
     return el('div',{class:'tech-mode-bar'},[
       el('button',{class:'tech-mode-btn'+(state.techMode==='library'?' active':''), onclick:function(){ state.techMode = 'library'; render(); }},['📚 ספריית טכניקות']),
       el('button',{class:'tech-mode-btn'+(state.techMode==='lessons'?' active':''), onclick:function(){ state.techMode = 'lessons'; render(); }},['📓 יומן שיעורים']),
-      el('button',{class:'tech-mode-btn'+(state.techMode==='wheel'?' active':''), onclick:function(){ state.techMode = 'wheel'; render(); }},['🎡 גלגל טכניקות'])
+      el('button',{class:'tech-mode-btn'+(state.techMode==='wheel'?' active':''), onclick:function(){ state.techMode = 'wheel'; render(); }},['🎡 גלגל טכניקות']),
+      el('button',{class:'tech-mode-btn'+(state.techMode==='timer'?' active':''), onclick:function(){ state.techMode = 'timer'; render(); }},['⏱ טיימר אימון'])
     ]);
   }
 
@@ -8618,6 +8805,12 @@
       app.appendChild(header);
       app.appendChild(renderTechModeBar());
       app.appendChild(renderLessonsView());
+      return;
+    }
+    if (!state.readOnly && state.techMode === 'timer'){
+      app.appendChild(header);
+      app.appendChild(renderTechModeBar());
+      renderTimerSection(app);
       return;
     }
     if (!state.readOnly && state.techMode === 'wheel'){
