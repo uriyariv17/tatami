@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-03 16:00';
+  var APP_VERSION = '2026-12-05 12:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -4428,11 +4428,16 @@
     var box = el('div',{class:'camp-leadlist'});
     if (!rows.length){ box.appendChild(el('div',{class:'fhint'},['אין לידים שנספרים בקמפיין הזה.'])); return box; }
     box.appendChild(el('div',{class:'fhint',style:'margin-bottom:6px;line-height:1.6;'},['מי נספר בקמפיין הזה, ולמה. ליד שנשאר על "אוטומטי" נספר כאן רק כי נכנס בתאריך שהקמפיין רץ, בלי קשר למקור האמיתי שלו. אם הוא לא הגיע מהקמפיין, בחר לו "לא מקמפיין".']));
-    var head = el('thead',{},[ el('tr',{},['שם','נכנס כליד','סטטוס','חודשים משולמים','תמורה','איך שויך','קמפיין'].map(function(t){ return el('th',{},[t]); })) ]);
+    var ageCnt = {}; rows.forEach(function(r){ var k = leadAgeOf(r.s) || '-'; ageCnt[k] = ageCnt[k] || { n:0, j:0 }; ageCnt[k].n++; if (r.s.status === 'joined') ageCnt[k].j++; });
+    var chips = LEAD_AGES.concat([{ k:'-', l:'לא הוגדר' }]).filter(function(a){ return ageCnt[a.k]; }).map(function(a){
+      return el('span', { style:'display:inline-block;margin:2px 4px 2px 0;padding:3px 10px;border-radius:14px;background:#fff;border:1px solid var(--line);font-size:12.5px;' }, [a.l + ': ' + ageCnt[a.k].n + (ageCnt[a.k].j ? ' (נרשמו ' + ageCnt[a.k].j + ')' : '')]);
+    });
+    box.appendChild(el('div', { style:'margin:4px 0 8px;' }, [ el('b', { style:'font-size:12.5px;margin-inline-end:6px;' }, ['התפלגות גילאים בקמפיין:']) ].concat(chips)));
+    var head = el('thead',{},[ el('tr',{},['שם','נכנס כליד','קבוצת גיל','סטטוס','חודשים משולמים','תמורה','איך שויך','קמפיין'].map(function(t){ return el('th',{},[t]); })) ]);
     var body = el('tbody',{}, rows.map(function(r){
       var s = r.s, d = leadDateOf(s);
       return el('tr',{},[
-        el('td',{class:'name-cell'},[s.name]), el('td',{},[d ? formatDateFull(d) : '—']), el('td',{},[statusInfo(s.status).label]),
+        el('td',{class:'name-cell'},[s.name]), el('td',{},[d ? formatDateFull(d) : '—']), el('td',{},[leadAgeSelect(s)]), el('td',{},[statusInfo(s.status).label]),
         el('td',{},[r.pt.months ? String(r.pt.months) : '0']), el('td',{class: r.pt.total ? 'good' : ''},['₪' + r.pt.total.toLocaleString()]),
         el('td',{class:'camp-how'},[s.leadSource === c.id ? 'נבחר ידנית' : 'אוטומטי לפי תאריך']), el('td',{},[leadCampaignSelect(s)])
       ]);
@@ -4441,9 +4446,9 @@
     return box;
   }
   // ---- distribution of leads by day: bar per day + average line ----
-  function renderLeadsPerDay(){
+  function renderLeadsPerDay(leadsIn){
     var rng = state.leadDayRange || 30;
-    var leads = state.students.filter(function(s){ return s.isLead && isPrimaryLead(s) && leadDateOf(s); });
+    var leads = (leadsIn || state.students.filter(function(s){ return s.isLead && isPrimaryLead(s); })).filter(function(s){ return leadDateOf(s); });
     var box = el('div',{class:'lead-day-box', style:'margin:14px 0;padding:12px;border:1px solid var(--border,#ddd);border-radius:12px;background:var(--card,#fff);'});
     var sel = el('select',{style:'margin-inline-start:8px;'},[ el('option',{value:'30'},['30 ימים אחרונים']), el('option',{value:'60'},['60 ימים אחרונים']), el('option',{value:'90'},['90 ימים אחרונים']), el('option',{value:'365'},['שנה אחרונה']), el('option',{value:'0'},['מכל התקופה']) ]);
     sel.value = String(rng);
@@ -4534,9 +4539,150 @@
     });
     var t = el('table', {}, [ el('thead', {}, [ el('tr', {}, ['קבוצת גיל', 'לידים', 'בניסיון', 'נרשמו (אחוז)', 'עלות משוערת', 'תמורה', 'נטו'].map(function(x){ return el('th', {}, [x]); })) ]), tb ]);
     box.appendChild(el('div', { class:'table-wrap' }, [t]));
+    // per campaign: how many leads of each age group (registered in brackets)
+    var cols = LEAD_AGES.concat([{ k:'', l:'לא הוגדר' }]);
+    var camps = state.campaigns.slice().sort(function(a, b){ return a.startDate < b.startDate ? 1 : -1; }).map(function(c){ return { id:c.id, name:c.name, cnt:{} }; });
+    camps.push({ id:'', name:'ללא קמפיין (אורגני / לא משויך)', cnt:{} });
+    leads.forEach(function(s){
+      var c = leadCampaignOf(s), row = camps.filter(function(x){ return x.id === (c ? c.id : ''); })[0] || camps[camps.length - 1];
+      var k = leadAgeOf(s) || ''; row.cnt[k] = row.cnt[k] || { n:0, j:0 }; row.cnt[k].n++; if (s.status === 'joined') row.cnt[k].j++;
+    });
+    var mb = el('tbody', {});
+    camps.forEach(function(r){
+      var tot = 0, tj = 0; Object.keys(r.cnt).forEach(function(k){ tot += r.cnt[k].n; tj += r.cnt[k].j; });
+      if (!tot) return;
+      mb.appendChild(el('tr', {}, [ el('td', {}, [el('b', {}, [r.name])]) ].concat(cols.map(function(a){ var x = r.cnt[a.k]; return el('td', {}, [x ? x.n + (x.j ? ' (' + x.j + ')' : '') : '·']); })).concat([ el('td', { style:'font-weight:bold;' }, [tot + (tj ? ' (' + tj + ')' : '')]) ])));
+    });
+    box.appendChild(el('div', { style:'font-weight:bold;margin:14px 0 4px;' }, ['התפלגות גילאים לפי קמפיין']));
+    box.appendChild(el('div', { style:'font-size:12.5px;color:var(--muted);margin-bottom:6px;' }, ['מספר הלידים בכל קבוצת גיל; בסוגריים כמה מהם נרשמו כמנויים.']));
+    box.appendChild(el('div', { class:'table-wrap' }, [ el('table', {}, [ el('thead', {}, [ el('tr', {}, [el('th', {}, ['קמפיין'])].concat(cols.map(function(a){ return el('th', {}, [a.l]); })).concat([el('th', {}, ['סה"כ'])])) ]), mb ]) ]));
     return box;
   }
+  // =====================================================================
+  //  ROI dashboard: everything about ONE campaign on one screen
+  // =====================================================================
+  function roiPick(){
+    var sel = state.roiSel;
+    if (sel === 'all' || sel === 'none') return sel;
+    if (sel && state.campaigns.some(function(c){ return c.id === sel; })) return sel;
+    var latest = state.campaigns.slice().sort(function(a, b){ return a.startDate < b.startDate ? 1 : -1; })[0];
+    return latest ? latest.id : 'all';
+  }
+  function roiLeadsFor(sel){
+    var all = state.students.filter(function(s){ return s.isLead && isPrimaryLead(s); });
+    if (sel === 'all') return all;
+    if (sel === 'none') return all.filter(function(s){ return !leadCampaignOf(s); });
+    var c = state.campaigns.filter(function(x){ return x.id === sel; })[0];
+    return c ? leadsForCampaign(c) : [];
+  }
+  function renderRoiDashboard(){
+    var sel = roiPick(), camp = state.campaigns.filter(function(c){ return c.id === sel; })[0] || null;
+    var F = state.roiF = state.roiF || { status:'', age:'', q:'', sort:'rev' };
+    var wrap = el('div', { class:'roi-dash' });
+    wrap.appendChild(el('style', {}, ['.roi-dash .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;} .roi-dash .chip{padding:6px 14px;border-radius:18px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13.5px;} .roi-dash .chip.on{background:var(--ink,#222);color:#fff;border-color:var(--ink,#222);} .roi-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0;} .roi-kpi{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 12px;} .roi-kpi .l{font-size:11.5px;color:var(--muted);} .roi-kpi .v{font-size:21px;font-weight:800;} .roi-kpi .s{font-size:11.5px;color:var(--muted);} .roi-kpi.good .v{color:#2E7D32;} .roi-kpi.bad .v{color:var(--accent);} .roi-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:10px 0;} .roi-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;} .roi-card h4{margin:0 0 8px;font-size:14px;} .roi-funnel{display:flex;height:26px;border-radius:8px;overflow:hidden;background:#eee;} .roi-funnel div{display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700;min-width:0;} .roi-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12.5px;} .roi-tbl-scroll{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px;} .roi-tbl-scroll thead th{position:sticky;top:0;background:#f3f0ea;z-index:2;} .roi-tbl-scroll td,.roi-tbl-scroll th{white-space:nowrap;padding:6px 8px;} .roi-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;} .roi-filters select,.roi-filters input{padding:6px;}']));
+    // ---- campaign picker ----
+    var chips = el('div', { class:'chips' });
+    var mkChip = function(id, label){ chips.appendChild(el('button', { class:'chip' + (sel === id ? ' on' : ''), onclick:function(){ state.roiSel = id; render(); } }, [label])); };
+    state.campaigns.slice().sort(function(a, b){ return a.startDate < b.startDate ? 1 : -1; }).forEach(function(c){ mkChip(c.id, c.name); });
+    mkChip('all', 'כל הקמפיינים'); mkChip('none', 'ללא קמפיין (אורגני)');
+    wrap.appendChild(chips);
+    var leads = roiLeadsFor(sel);
+    // ---- header of the chosen campaign ----
+    var cost = camp ? (Number(camp.cost) || 0) : (sel === 'all' ? totalSpentAllTime() : 0);
+    var title = camp ? camp.name : (sel === 'all' ? 'כל הקמפיינים יחד' : 'לידים ללא קמפיין');
+    var head = el('div', { style:'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;' }, [
+      el('div', {}, [ el('h3', { style:'margin:0;' }, [title]), camp ? el('div', { style:'font-size:12.5px;color:var(--muted);' }, [formatDateFull(camp.startDate) + (camp.endDate ? ' – ' + formatDateFull(camp.endDate) : ' – היום')]) : null ].filter(Boolean))
+    ]);
+    if (camp){
+      var ci = el('input', { type:'text', inputmode:'decimal', value:cost ? String(cost) : '', placeholder:'0', style:'width:90px;', title:'כמה שילמת על הקמפיין (Amount spent)' });
+      ci.addEventListener('change', function(e){ updateCampaign(camp.id, { cost: calcNum(e.target.value) || 0 }); render(); });
+      head.appendChild(el('label', { style:'font-size:13px;' }, ['הוצאה (₪): ', ci]));
+    }
+    wrap.appendChild(head);
+    // ---- numbers ----
+    var n = leads.length, joined = leads.filter(function(s){ return s.status === 'joined'; }), trial = leads.filter(function(s){ return s.status === 'trial'; });
+    var parts = leads.map(function(s){ return leadRevenueParts(s); });
+    var rev = parts.reduce(function(a, x){ return a + x.total; }, 0), months = parts.reduce(function(a, x){ return a + (x.months || 0); }, 0);
+    var net = rev - cost;
+    var kpi = function(l, v, s, cls){ return el('div', { class:'roi-kpi' + (cls ? ' ' + cls : '') }, [ el('div', { class:'l' }, [l]), el('div', { class:'v' }, [v]), s ? el('div', { class:'s' }, [s]) : null ].filter(Boolean)); };
+    wrap.appendChild(el('div', { class:'roi-kpis' }, [
+      kpi('הוצאה', fmtShekel(cost), cost ? '' : (sel === 'none' ? 'אורגני' : '⚠ לא הוזנה')),
+      kpi('לידים', String(n), n && cost ? fmtShekel(cost / n) + ' לליד' : ''),
+      kpi('בניסיון', String(trial.length), n ? Math.round(trial.length / n * 100) + '% מהלידים' : ''),
+      kpi('נרשמו כמנויים', String(joined.length), n ? Math.round(joined.length / n * 100) + '% המרה' : '', 'good'),
+      kpi('עלות לנרשם', joined.length && cost ? fmtShekel(cost / joined.length) : '—', ''),
+      kpi('חודשים ששולמו', String(months), ''),
+      kpi('תמורה', fmtShekel(rev), '', 'good'),
+      kpi('נטו', fmtShekel(net), cost ? 'ROI ' + Math.round(net / cost * 100) + '%' : '', net >= 0 ? 'good' : 'bad')
+    ]));
+    // ---- funnel by status + age distribution + per-day ----
+    var funnel = el('div', { class:'roi-funnel' }), leg = el('div', { class:'roi-leg' });
+    STATUSES.forEach(function(st){
+      var k = leads.filter(function(s){ return s.status === st.key; }).length; if (!k) return;
+      funnel.appendChild(el('div', { style:'width:' + (k / Math.max(n, 1) * 100) + '%;background:' + st.color + ';', title:st.label + ': ' + k }, [String(k)]));
+      leg.appendChild(el('span', {}, [ el('span', { class:'status-dot', style:'display:inline-block;background:' + st.color + ';margin-inline-end:5px;' }), st.label + ' ' + k ]));
+    });
+    var ageRows = LEAD_AGES.concat([{ k:'', l:'לא הוגדר' }]).map(function(a){
+      var L = leads.filter(function(s){ return (leadAgeOf(s) || '') === a.k; }); if (!L.length) return null;
+      var j = L.filter(function(s){ return s.status === 'joined'; }).length, r = L.reduce(function(x, s){ return x + leadRevenueParts(s).total; }, 0);
+      return el('tr', {}, [ el('td', {}, [el('b', {}, [a.l])]), el('td', {}, [String(L.length)]), el('td', {}, [j + ' (' + Math.round(j / L.length * 100) + '%)']), el('td', {}, [fmtShekel(r)]) ]);
+    }).filter(Boolean);
+    wrap.appendChild(el('div', { class:'roi-grid2' }, [
+      el('div', { class:'roi-card' }, [ el('h4', {}, ['מצב הלידים (לפי סטטוס)']), n ? funnel : el('div', { class:'fhint' }, ['אין לידים']), leg ]),
+      el('div', { class:'roi-card' }, [ el('h4', {}, ['לפי קבוצת גיל']), ageRows.length ? el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, ['גיל', 'לידים', 'נרשמו', 'תמורה'].map(function(t){ return el('th', {}, [t]); })) ]), el('tbody', {}, ageRows) ]) : el('div', { class:'fhint' }, ['אין נתונים']) ])
+    ]));
+    wrap.appendChild(el('div', { class:'roi-card', style:'margin:10px 0;' }, [ renderLeadsPerDay(leads) ]));
+    // ---- the one table ----
+    var qIn = el('input', { type:'text', placeholder:'חיפוש שם / טלפון…', value:F.q });
+    qIn.classList.add('roi-q');
+    qIn.addEventListener('input', function(e){ F.q = e.target.value; render(); var x = document.querySelector('.roi-q'); if (x){ x.focus(); x.setSelectionRange(F.q.length, F.q.length); } });
+    var stSel = el('select', {}, [el('option', { value:'' }, ['כל הסטטוסים'])].concat(STATUSES.map(function(s){ return el('option', { value:s.key }, [s.label]); })));
+    stSel.value = F.status; stSel.addEventListener('change', function(e){ F.status = e.target.value; render(); });
+    var agSel = el('select', {}, [el('option', { value:'' }, ['כל הגילאים'])].concat(LEAD_AGES.map(function(a){ return el('option', { value:a.k }, [a.l]); })).concat([el('option', { value:'-' }, ['לא הוגדר'])]));
+    agSel.value = F.age; agSel.addEventListener('change', function(e){ F.age = e.target.value; render(); });
+    var soSel = el('select', {}, [ el('option', { value:'rev' }, ['מיון: תמורה'] ), el('option', { value:'date' }, ['מיון: תאריך כניסה']), el('option', { value:'name' }, ['מיון: שם']) ]);
+    soSel.value = F.sort; soSel.addEventListener('change', function(e){ F.sort = e.target.value; render(); });
+    var shown = leads.filter(function(s){
+      if (F.status && s.status !== F.status) return false;
+      if (F.age && (F.age === '-' ? !!leadAgeOf(s) : leadAgeOf(s) !== F.age)) return false;
+      if (F.q){ var q = F.q.toLowerCase(); if ((s.name || '').toLowerCase().indexOf(q) < 0 && (s.phone || '').indexOf(F.q) < 0) return false; }
+      return true;
+    }).map(function(s){ return { s:s, pt:leadRevenueParts(s) }; });
+    shown.sort(function(a, b){
+      if (F.sort === 'name') return String(a.s.name).localeCompare(String(b.s.name), 'he');
+      if (F.sort === 'date') return (leadDateOf(b.s) || '') < (leadDateOf(a.s) || '') ? -1 : 1;
+      return b.pt.total - a.pt.total || ((leadDateOf(a.s) || '') < (leadDateOf(b.s) || '') ? -1 : 1);
+    });
+    wrap.appendChild(el('div', { class:'roi-filters' }, [ el('b', {}, ['👥 כל הלידים (' + shown.length + ')']), qIn, stSel, agSel, soSel ]));
+    var th = ['שם', 'טלפון', 'נכנס כליד', 'קבוצת גיל', 'סטטוס', 'קבוצה', 'חודשים ששולמו', 'תשלום חודשי', 'תמורה', 'קמפיין'];
+    var tb = el('tbody', {});
+    shown.forEach(function(r){
+      var s = r.s, st = statusInfo(s.status), g = state.groups.find(function(x){ return x.id === s.groupId; }), d = leadDateOf(s);
+      tb.appendChild(el('tr', {}, [
+        el('td', { class:'name-cell' }, [s.name]), el('td', {}, [s.phone || '—']), el('td', {}, [d ? formatDateFull(d) : '—']),
+        el('td', {}, [leadAgeSelect(s)]),
+        el('td', {}, [ el('span', { class:'status-dot', style:'display:inline-block;background:' + st.color + ';margin-inline-end:6px;' }), st.label ]),
+        el('td', {}, [g ? g.name : '—']), el('td', {}, [r.pt.months ? String(r.pt.months) : '0']), el('td', {}, [leadFeeInput(s)]),
+        el('td', { class: r.pt.total ? 'good' : '', style:'font-weight:700;' }, [fmtShekel(r.pt.total)]),
+        el('td', {}, [leadCampaignSelect(s)])
+      ]));
+    });
+    var totRev = shown.reduce(function(a, r){ return a + r.pt.total; }, 0), totMo = shown.reduce(function(a, r){ return a + (r.pt.months || 0); }, 0);
+    tb.appendChild(el('tr', { style:'font-weight:800;background:#f3f0ea;' }, [ el('td', {}, ['סה"כ ' + shown.length]), el('td'), el('td'), el('td'), el('td'), el('td'), el('td', {}, [String(totMo)]), el('td'), el('td', {}, [fmtShekel(totRev)]), el('td') ]));
+    wrap.appendChild(el('div', { class:'roi-tbl-scroll' }, [ el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, th.map(function(t){ return el('th', {}, [t]); })) ]), tb ]) ]));
+    return wrap;
+  }
   function renderCampaignAnalysis(){
+    var box = el('div', { class:'campaign-analysis' });
+    box.appendChild(renderRoiDashboard());
+    var det = el('details', Object.assign({ style:'margin-top:18px;border:1px dashed var(--line);border-radius:10px;padding:8px 12px;' }, state.roiAdminOpen ? { open:'open' } : {}), [
+      el('summary', { style:'cursor:pointer;font-weight:700;', onclick:function(){ state.roiAdminOpen = !state.roiAdminOpen; } }, ['⚙️ ניהול קמפיינים והגדרות (הוספת קמפיין, מחירים, שינוי שם ותאריכים, מחיקה)']),
+      renderCampaignAdmin()
+    ]);
+    box.appendChild(det);
+    return box;
+  }
+  function renderCampaignAdmin(){
     var box = el('div',{class:'campaign-analysis'});
 
     var totalSpent = totalSpentAllTime();
@@ -4547,8 +4693,6 @@
       el('div',{class:'campaign-summary-item'},[el('div',{class:'campaign-summary-label'},['סה"כ תמורה שהתקבלה אי-פעם']), el('div',{class:'campaign-summary-value good'},['₪'+totalRevenue.toLocaleString()])]),
       el('div',{class:'campaign-summary-item'},[el('div',{class:'campaign-summary-label'},['נטו כולל (תמורה פחות הוצאה על פרסום)']), el('div',{class:'campaign-summary-value'+(totalNet>=0?' good':' bad')},['₪'+totalNet.toLocaleString()])])
     ]));
-    box.appendChild(renderLeadsPerDay());
-    box.appendChild(renderLeadsByAge());
     var noCost = state.campaigns.filter(function(c){ return !(Number(c.cost) > 0); });
     if (noCost.length){
       box.appendChild(el('div',{class:'lead-nocamp camp-nocost-warn'},['⚠ לא הוזנה הוצאה ל' + (noCost.length === 1 ? 'קמפיין: ' : '-' + noCost.length + ' קמפיינים: ') + noCost.map(function(c){ return '"' + c.name + '"'; }).join(', ') + '. עד שתזין (בשדה "הוצאה עד כה" בשורת הקמפיין למטה), הנטו שווה לכל התמורה ונראה כמו רווח גדול.']));
