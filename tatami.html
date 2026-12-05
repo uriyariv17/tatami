@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-05 18:30';
+  var APP_VERSION = '2026-12-05 21:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -2859,7 +2859,7 @@
   }
   function accumulatedValueFor(s){ return leadRevenueParts(s).total; }
   function totalRevenueAllTime(){
-    return state.students.filter(function(s){return s.isLead;}).reduce(function(sum, s){ return sum + accumulatedValueFor(s); }, 0);
+    return state.students.filter(function(s){return s.isLead && !isPrivateLead(s);}).reduce(function(sum, s){ return sum + accumulatedValueFor(s); }, 0) + state.campaigns.reduce(function(a, c){ return a + privateAmountOf(c); }, 0);
   }
   function totalSpentAllTime(){
     return state.campaigns.reduce(function(sum, c){ return sum + (Number(c.cost)||0); }, 0);
@@ -2891,8 +2891,11 @@
     var a = autoCampaignFor(s); return !!a && a.id === c.id;
   }
   function leadsForCampaign(c){ return state.students.filter(function(s){ return s.isLead && isPrimaryLead(s) && leadAttributedTo(s, c); }); }
+  // Private (פרטני) leads are not priced per month: you type one amount per campaign (privateRevenue) and the date you last updated it.
+  function isPrivateLead(s){ return leadAgeOf(s) === 'private'; }
+  function privateAmountOf(c){ return Number(c && c.privateRevenue) || 0; }
   function campaignRevenue(campaign){
-    return leadsForCampaign(campaign).reduce(function(sum, s){ return sum + accumulatedValueFor(s); }, 0);
+    return leadsForCampaign(campaign).reduce(function(sum, s){ return sum + (isPrivateLead(s) ? 0 : accumulatedValueFor(s)); }, 0) + privateAmountOf(campaign);
   }
   function campaignStats(c){
     var leads = leadsForCampaign(c), reg = leads.filter(function(s){ return s.status === 'joined'; }), trial = leads.filter(function(s){ return s.status === 'trial'; });
@@ -4604,8 +4607,10 @@
     wrap.appendChild(head);
     // ---- numbers ----
     var n = leads.length, joined = leads.filter(function(s){ return s.status === 'joined'; }), trial = leads.filter(function(s){ return s.status === 'trial'; });
-    var parts = leads.map(function(s){ return leadRevenueParts(s); });
-    var rev = parts.reduce(function(a, x){ return a + x.total; }, 0), months = parts.reduce(function(a, x){ return a + (x.months || 0); }, 0);
+    var priv = leads.filter(isPrivateLead), regular = leads.filter(function(s){ return !isPrivateLead(s); });
+    var parts = regular.map(function(s){ return leadRevenueParts(s); });
+    var privAmt = camp ? privateAmountOf(camp) : (sel === 'all' ? state.campaigns.reduce(function(a, c){ return a + privateAmountOf(c); }, 0) : 0);
+    var rev = parts.reduce(function(a, x){ return a + x.total; }, 0) + privAmt, months = parts.reduce(function(a, x){ return a + (x.months || 0); }, 0);
     var net = rev - cost;
     var kpi = function(l, v, s, cls){ return el('div', { class:'roi-kpi' + (cls ? ' ' + cls : '') }, [ el('div', { class:'l' }, [l]), el('div', { class:'v' }, [v]), s ? el('div', { class:'s' }, [s]) : null ].filter(Boolean)); };
     wrap.appendChild(el('div', { class:'roi-kpis' }, [
@@ -4614,7 +4619,8 @@
       kpi('בניסיון', String(trial.length), n ? Math.round(trial.length / n * 100) + '% מהלידים' : ''),
       kpi('נרשמו כמנויים', String(joined.length), n ? Math.round(joined.length / n * 100) + '% המרה' : '', 'good'),
       kpi('עלות לנרשם', joined.length && cost ? fmtShekel(cost / joined.length) : '—', ''),
-      kpi('חודשים ששולמו', String(months), ''),
+      kpi('חודשים ששולמו (לא פרטני)', String(months), ''),
+      kpi('פרטני', fmtShekel(privAmt), priv.length + ' לידים' + (camp && camp.privateRevenueDate ? ' · עודכן ' + formatDateFull(camp.privateRevenueDate) : '')),
       kpi('תמורה', fmtShekel(rev), '', 'good'),
       kpi('נטו', fmtShekel(net), cost ? 'ROI ' + Math.round(net / cost * 100) + '%' : '', net >= 0 ? 'good' : 'bad')
     ]));
@@ -4627,9 +4633,30 @@
     });
     var ageRows = LEAD_AGES.concat([{ k:'', l:'לא הוגדר' }]).map(function(a){
       var L = leads.filter(function(s){ return (leadAgeOf(s) || '') === a.k; }); if (!L.length) return null;
-      var j = L.filter(function(s){ return s.status === 'joined'; }).length, r = L.reduce(function(x, s){ return x + leadRevenueParts(s).total; }, 0);
+      var j = L.filter(function(s){ return s.status === 'joined'; }).length, r = a.k === 'private' ? privAmt : L.reduce(function(x, s){ return x + leadRevenueParts(s).total; }, 0);
       return el('tr', {}, [ el('td', {}, [el('b', {}, [a.l])]), el('td', {}, [String(L.length)]), el('td', {}, [j + ' (' + Math.round(j / L.length * 100) + '%)']), el('td', {}, [fmtShekel(r)]) ]);
     }).filter(Boolean);
+    // ---- private (פרטני): one manual amount per campaign + when it was last updated ----
+    var privCard = el('div', { class:'roi-card', style:'margin:10px 0;border-color:#c9a227;background:#fffdf3;' }, [ el('h4', {}, ['🎸 לידים לפרטני – הכנסה שמוזנת ידנית (לא נספרת לפי חודשים)']) ]);
+    if (camp){
+      var pin = el('input', { type:'text', inputmode:'decimal', value:privAmt ? String(privAmt) : '', placeholder:'0', style:'width:110px;' });
+      var pdate = el('input', { type:'date', value:camp.privateRevenueDate || '' });
+      pin.addEventListener('change', function(e){ updateCampaign(camp.id, { privateRevenue: calcNum(e.target.value) || 0, privateRevenueDate: todayISO() }); showToast('הסכום לפרטני עודכן ל-' + fmtShekel(calcNum(e.target.value) || 0)); render(); });
+      pdate.addEventListener('change', function(e){ updateCampaign(camp.id, { privateRevenueDate: e.target.value || '' }); render(); });
+      privCard.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:12px;align-items:center;' }, [
+        el('label', {}, ['סה"כ הכנסה מפרטני בקמפיין (₪): ', pin]),
+        el('label', {}, ['עודכן בתאריך: ', pdate]),
+        el('span', { style:'font-size:13px;' }, [priv.length + ' לידים סומנו כפרטני' + (priv.length ? ' (' + priv.filter(function(s){ return s.status === 'joined'; }).length + ' נרשמו)' : '')])
+      ]));
+      privCard.appendChild(el('div', { class:'fhint', style:'margin-top:6px;' }, ['הסכום נכנס לתמורה ולנטו של הקמפיין. התאריך מתעדכן אוטומטית כשמשנים את הסכום (אפשר לתקן ידנית). ליד נחשב פרטני כשבוחרים לו קבוצת גיל "פרטני".']));
+    } else if (sel === 'all'){
+      var lines = state.campaigns.filter(function(c){ return privateAmountOf(c) || c.privateRevenueDate; }).map(function(c){ return el('div', {}, [c.name + ': ' + fmtShekel(privateAmountOf(c)) + (c.privateRevenueDate ? ' · עודכן ' + formatDateFull(c.privateRevenueDate) : '')]); });
+      lines.push(el('div', { class:'fhint' }, ['לעדכון סכום – בחר את הקמפיין למעלה.']));
+      privCard.appendChild(el('div', { style:'font-size:13px;line-height:1.8;' }, lines));
+    } else {
+      privCard.appendChild(el('div', { class:'fhint' }, [priv.length + ' לידים פרטני ללא קמפיין. הזנת סכום אפשרית רק בתוך קמפיין (בחר קמפיין למעלה).']));
+    }
+    wrap.appendChild(privCard);
     wrap.appendChild(el('div', { class:'roi-grid2' }, [
       el('div', { class:'roi-card' }, [ el('h4', {}, ['מצב הלידים (לפי סטטוס)']), n ? funnel : el('div', { class:'fhint' }, ['אין לידים']), leg ]),
       el('div', { class:'roi-card' }, [ el('h4', {}, ['לפי קבוצת גיל']), ageRows.length ? el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, ['גיל', 'לידים', 'נרשמו', 'תמורה'].map(function(t){ return el('th', {}, [t]); })) ]), el('tbody', {}, ageRows) ]) : el('div', { class:'fhint' }, ['אין נתונים']) ])
@@ -4665,12 +4692,12 @@
         el('td', { class:'name-cell' }, [s.name]), el('td', {}, [s.phone || '—']), el('td', {}, [d ? formatDateFull(d) : '—']),
         el('td', {}, [leadAgeSelect(s)]),
         el('td', {}, [ el('span', { class:'status-dot', style:'display:inline-block;background:' + st.color + ';margin-inline-end:6px;' }), st.label ]),
-        el('td', {}, [g ? g.name : '—']), el('td', {}, [r.pt.months ? String(r.pt.months) : '0']), el('td', {}, [leadFeeInput(s)]),
-        el('td', { class: r.pt.total ? 'good' : '', style:'font-weight:700;' }, [fmtShekel(r.pt.total)]),
+        el('td', {}, [g ? g.name : '—']), el('td', {}, [isPrivateLead(s) ? '—' : (r.pt.months ? String(r.pt.months) : '0')]), el('td', {}, [isPrivateLead(s) ? '—' : leadFeeInput(s)]),
+        el('td', { class: (!isPrivateLead(s) && r.pt.total) ? 'good' : '', style:'font-weight:700;' }, [isPrivateLead(s) ? 'פרטני' : fmtShekel(r.pt.total)]),
         el('td', {}, [leadCampaignSelect(s)])
       ]));
     });
-    var totRev = shown.reduce(function(a, r){ return a + r.pt.total; }, 0), totMo = shown.reduce(function(a, r){ return a + (r.pt.months || 0); }, 0);
+    var totRev = shown.reduce(function(a, r){ return a + (isPrivateLead(r.s) ? 0 : r.pt.total); }, 0), totMo = shown.reduce(function(a, r){ return a + (isPrivateLead(r.s) ? 0 : (r.pt.months || 0)); }, 0);
     tb.appendChild(el('tr', { style:'font-weight:800;background:#f3f0ea;' }, [ el('td', {}, ['סה"כ ' + shown.length]), el('td'), el('td'), el('td'), el('td'), el('td'), el('td', {}, [String(totMo)]), el('td'), el('td', {}, [fmtShekel(totRev)]), el('td') ]));
     wrap.appendChild(el('div', { class:'roi-tbl-scroll' }, [ el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, th.map(function(t){ return el('th', {}, [t]); })) ]), tb ]) ]));
     return wrap;
