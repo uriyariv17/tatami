@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-05 12:00';
+  var APP_VERSION = '2026-12-05 18:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -4507,6 +4507,9 @@
     return '';
   }
   function leadAgeOf(s){ return s.leadAge || leadAgeGuess(s) || ''; }
+  function leadAgeFormSelect(cur){
+    return el('select', {}, [ el('option', { value:'' }, ['(לא נבחר / אוטומטי)']) ].concat(LEAD_AGES.map(function(a){ return el('option', Object.assign({ value:a.k }, cur === a.k ? { selected:'selected' } : {}), [a.l]); })));
+  }
   function leadAgeSelect(s){
     var guess = leadAgeGuess(s);
     var sel = el('select', { class:'status-select-inline', title:'קבוצת גיל של הליד' }, [
@@ -9468,7 +9471,8 @@
       var leadCheck2 = el('input',{type:'checkbox'}); leadCheck2.checked = !!m.asLead;
       var leadDate2 = el('input',{type:'date', value:todayISO()});
       var leadCamp2 = el('div',{style:'font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5;'});
-      var leadDateWrap2 = el('div',{style:'margin-top:8px;'},[ el('label',{style:'font-size:12.5px;'},['תאריך כניסה כליד']), leadDate2, leadCamp2 ]);
+      var leadAge2 = leadAgeFormSelect('');
+      var leadDateWrap2 = el('div',{style:'margin-top:8px;'},[ el('label',{style:'font-size:12.5px;'},['תאריך כניסה כליד']), leadDate2, leadCamp2, el('label',{style:'font-size:12.5px;display:block;margin-top:8px;'},['קבוצת גיל של הליד']), leadAge2 ]);
       function refreshLead2(){
         leadDateWrap2.style.display = leadCheck2.checked ? '' : 'none';
         var c = leadCheck2.checked ? campaignForDate(leadDate2.value || todayISO()) : null;
@@ -9515,7 +9519,7 @@
                 shirtSize: shirtInput2.value.trim(),
                 isFemale: femaleCheck2.checked
               });
-              if (leadCheck2.checked && newStudent){ newStudent.isLead = true; newStudent.leadMarkedDate = leadDate2.value || todayISO(); }      // only the main record: the trial copy in another group is the same child
+              if (leadCheck2.checked && newStudent){ newStudent.isLead = true; newStudent.leadMarkedDate = leadDate2.value || todayISO(); if (leadAge2.value) newStudent.leadAge = leadAge2.value; }      // only the main record: the trial copy in another group is the same child
               if (extraGroupSelect2.value){
                 duplicateStudentTo({ name:name, phone:(names.length===1 ? phoneInput2.value.trim() : ''), classGrade:normalizedClass, daycare:daycareCheck2.checked, billingNumber:billingInput2.value.trim(), isFemale:femaleCheck2.checked }, extraGroupSelect2.value, 'trial', names.length > 1);
               }
@@ -9563,6 +9567,7 @@
       })));
 
       var eLeadDateInput = el('input',{type:'date', value: editS.leadMarkedDate || ''});
+      var eLeadAge = leadAgeFormSelect(editS.leadAge || '');
       function eDupDo(status){
         if (!eDupGroupSelect.value){ showToast('בחר קודם קבוצה לשכפול.'); return; }
         var g = state.groups.find(function(x){ return x.id === eDupGroupSelect.value; });
@@ -9592,6 +9597,7 @@
           el('label',{class:'day-check-label'},[eFemaleCheck, 'נקבה (ברירת מחדל: זכר)'])
         ]),
         el('div',{class:'field'},[el('label',{},['תאריך סימון כליד']), eLeadDateInput]),
+        el('div',{class:'field'},[el('label',{},['קבוצת גיל של הליד (פרטני / גנים / א-ג / ד-ו / נוער)']), eLeadAge]),
         el('div',{class:'field', style:'border-top:1px solid var(--line);padding-top:12px;margin-top:4px;'},[
           el('label',{},['שכפול לקבוצה נוספת']),
           eDupGroupSelect,
@@ -9618,7 +9624,8 @@
               advanced: eAdvancedCheck.checked,
               isLead: eLeadCheck.checked,
               isFemale: eFemaleCheck.checked,
-              leadMarkedDate: eLeadDateInput.value || (eLeadCheck.checked ? todayISO() : null)
+              leadMarkedDate: eLeadDateInput.value || (eLeadCheck.checked ? todayISO() : null),
+              leadAge: eLeadAge.value
             });
             closeModal();
           }},['שמירה'])
