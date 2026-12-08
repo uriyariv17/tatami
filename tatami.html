@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-05 21:00';
+  var APP_VERSION = '2026-12-08 19:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -5409,9 +5409,13 @@
   function muniLoad(){
     if (state.muni) return;
     var d = new Date(), y = d.getFullYear(), mo = d.getMonth() + 1;
-    var cfg = { school:'', course:'', instructor:'', start: (mo >= 9 ? y : y - 1) + '-09', months:4, denom:'held', reportDate:todayISO(), sheets:[], prices:{} };
-    for (var i = 0; i < MUNI_SHEETS; i++){ cfg.sheets.push({ gid:'', name:'', vat:'לא', mat:'לא', ind:'לא' }); }
+    var cfg = { school:'', course:'נינג\'יטסו', instructor:'אורי יריב', start: (mo >= 9 ? y : y - 1) + '-09', months:4, denom:'held', reportDate:todayISO(), sheets:[], prices:{} };
+    for (var i = 0; i < MUNI_SHEETS; i++){ cfg.sheets.push({ gid:'', name:'', vat:'כן', mat:'לא', ind:'לא' }); }
     try{ var sv = JSON.parse(localStorage.getItem('tatami-muni-v1') || 'null'); if (sv){ Object.keys(cfg).forEach(function(k){ if (sv[k] !== undefined){ cfg[k] = sv[k]; } }); cfg.reportDate = todayISO(); } }catch(e){}
+    // fixed defaults: course name, instructor, and "הפחתת מע"מ" is always כן (also for settings saved earlier)
+    if (!String(cfg.course || '').trim()) cfg.course = 'נינג\'יטסו';
+    if (!String(cfg.instructor || '').trim()) cfg.instructor = 'אורי יריב';
+    (cfg.sheets || []).forEach(function(sh){ sh.vat = 'כן'; });
     state.muni = { cfg:cfg, tpl:null, tplName:'', notes:MUNI_NOTES_DEFAULT.slice(), discounts:[0, 10, 100], preview:null, error:'' };
     try{ var t = JSON.parse(localStorage.getItem('tatami-muni-tpl') || 'null'); if (t && t.b64){ state.muni.tpl = bytesFromB64(t.b64); state.muni.tplName = t.name || 'התבנית השמורה'; } }catch(e){}
   }
@@ -5444,7 +5448,7 @@
         } else if (r.counts.some(function(n){ return n === 1; })){ once.push(s.name); }
       });
       rows.sort(function(a, b){ return (a.last + ' ' + a.first).localeCompare(b.last + ' ' + b.first, 'he'); });
-      out.push({ sheetIdx: idx + 1, gid:g.id, gname: sh.name || g.name, price:price, rows:rows, once:once, months:months, vat:sh.vat, mat:sh.mat, ind:sh.ind });
+      out.push({ sheetIdx: idx + 1, gid:g.id, gname: sh.name || g.name, price:price, rows:rows, once:once, months:months, vat:'כן', mat:sh.mat, ind:sh.ind });
     });
     M.preview = out;
   }
@@ -5684,7 +5688,7 @@
       var yn = function(key){ return fSelect([{ key:'לא', label:'לא' }, { key:'כן', label:'כן' }], sh[key], function(v){ sh[key] = v; muniSave(); M.preview = null; }); };
       kids.push(el('div', { class:'muni-sheet' + (sh.gid ? ' on' : '') }, [
         el('div', { class:'muni-sheet-n' }, ['קבוצה ' + (i + 1)]), gsel,
-        sh.gid ? el('div', { class:'muni-sheet-f' }, [ nameIn, priceIn, el('details', { class:'muni-more' }, [ el('summary', {}, ['הגדרות נוספות של העירייה']), el('div', { class:'muni-yn' }, [ el('label', {}, ['פרטני/ייחודי ', yn('ind')]), el('label', {}, ['הפחתת מע"מ ', yn('vat')]), el('label', {}, ['חומרים ', yn('mat')]) ]) ]) ]) : null
+        sh.gid ? el('div', { class:'muni-sheet-f' }, [ nameIn, priceIn, el('details', { class:'muni-more' }, [ el('summary', {}, ['הגדרות נוספות של העירייה']), el('div', { class:'muni-yn' }, [ el('label', {}, ['פרטני/ייחודי ', yn('ind')]), el('label', {}, ['הפחתת מע"מ: תמיד כן']), el('label', {}, ['חומרים ', yn('mat')]) ]) ]) ]) : null
       ]));
     });
     wrap.appendChild(panelCard('👥', '3 · קבוצות', 'בחר לכל לשונית בקובץ (קבוצה 1–7) איזו קבוצה מטטאמי תמלא אותה, ורשום מחיר חודש לילד.', kids));
