@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-11 15:00';
+  var APP_VERSION = '2026-12-11 16:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8407,7 +8407,7 @@
   // Training timer: work / rest rounds, spoken in Hebrew ("התחל", "עצור"/"חילוף", counting aloud)
   // ---------------------------------------------------------------
   var TM_KEY = 'tatami-timer-cfg';
-  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true };
+  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true, duck:false };
   var timerCfg = (function(){ try{ return Object.assign({}, TM_DEFAULT, JSON.parse(window.localStorage.getItem(TM_KEY) || '{}')); }catch(e){ return Object.assign({}, TM_DEFAULT); } })();
   function timerSaveCfg(){ try{ window.localStorage.setItem(TM_KEY, JSON.stringify(timerCfg)); }catch(e){} }
   var timerRun = { on:false, paused:false, t0:0, pausedAt:0, pausedTotal:0, segs:[], seg:-1, lastKey:'', iv:null, done:false, wake:null };
@@ -8489,9 +8489,19 @@
     }).catch(function(){});
   }
   function timerClipFor(text){ if (timerCfg.useRec === false) return null; var k = timerClipKey(text); return (k && timerClips[k]) ? k : null; }
+  // experimental: ask iOS to treat our sound as a short "transient" one, which may lower other apps' music instead of just mixing with it
+  function timerDuck(ms){
+    try{
+      if (!timerCfg.duck || !navigator.audioSession) return;
+      navigator.audioSession.type = 'transient';
+      clearTimeout(timerRun.duckT);
+      timerRun.duckT = setTimeout(function(){ try{ navigator.audioSession.type = 'ambient'; }catch(e){} }, (ms || 700) + 400);
+    }catch(e){}
+  }
   function timerPlayClip(key, onend){
     try{
       var c = timerClips[key], ac = timerAC(); if (!c || !ac) return false;
+      timerDuck((c.buf.duration - c.off) * 1000);
       if (ac.state === 'suspended' && ac.resume) ac.resume();
       var s = ac.createBufferSource(), g = ac.createGain(); s.buffer = c.buf; g.gain.value = 1.6;
       s.connect(g); g.connect(ac.destination);
@@ -8504,6 +8514,7 @@
   function timerBeep(freq, ms){
     try{
       if (!timerAC()) return;
+      timerDuck(ms);
       var o = timerRun.ac.createOscillator(), g = timerRun.ac.createGain();
       o.frequency.value = freq; g.gain.value = 0.15; o.connect(g); g.connect(timerRun.ac.destination); o.start(); o.stop(timerRun.ac.currentTime + ms/1000);
     }catch(e){}
@@ -8620,6 +8631,9 @@
     ]));
     wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerVoice.err = ''; var ok = timerSay('התחל. שלוש, שתיים, אחת. עצור'); if (!ok || !timerHasVoice()){ timerBeep(660, 200); setTimeout(function(){ timerBeep(880, 200); }, 350); } timerPaintVoice(); } }, ['🔊 בדיקת קול']) ]));
     wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class: timerCfg.voice === false ? 'btn-primary' : 'btn-ghost', onclick:function(){ timerCfg.voice = (timerCfg.voice === false); timerCfg.useRec = true; timerSaveCfg(); render(); } }, [timerCfg.voice === false ? '🎧 מצב מוזיקה פעיל (לחץ לביטול)' : '🎧 הפעל מצב מוזיקה']) ]));
+    var duckSel = el('select', {}, [ el('option', Object.assign({ value:'false' }, !timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: כבוי (מערבב בלבד)']), el('option', Object.assign({ value:'true' }, timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: ניסיוני – לנסות להנמיך בזמן ספירה']) ]);
+    duckSel.addEventListener('change', function(e){ timerCfg.duck = e.target.value === 'true'; timerSaveCfg(); });
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ duckSel ]));
     wrap.appendChild(el('div', { class:'fhint', style:'text-align:center;margin:0 0 6px;line-height:1.6;' }, ['מצב מוזיקה: הקול המסונתז של האייפון כבוי (הוא זה שעוצר את הספוטיפיי), ובמקומו נשמעים הקלטות שלך וצלילים. כך המוזיקה ממשיכה לנגן.']));
     wrap.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
     // Recorded voice card
@@ -8649,30 +8663,67 @@
       timerDecode(k, rcd).then(function(){ recPaint(); if (timerClips[k]){ recSay('נשמר. לחץ ▶ כדי לשמוע.'); timerPlayClip(k); } else recSay('⚠ הקובץ לא נקרא (פורמט לא נתמך) – נסה להקליט שוב או קובץ אחר.'); });
     }
     function recCleanup(){ clearTimeout(recState.timer); try{ recState.stream && recState.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} recState.stream = null; }
+    function wavBlob(chunks, rate){
+      var n = 0; chunks.forEach(function(c){ n += c.length; });
+      var buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), o = 0;
+      function s(t){ for (var i = 0; i < t.length; i++) v.setUint8(o++, t.charCodeAt(i)); }
+      s('RIFF'); v.setUint32(o, 36 + n * 2, true); o += 4; s('WAVEfmt '); v.setUint32(o, 16, true); o += 4; v.setUint16(o, 1, true); o += 2; v.setUint16(o, 1, true); o += 2;
+      v.setUint32(o, rate, true); o += 4; v.setUint32(o, rate * 2, true); o += 4; v.setUint16(o, 2, true); o += 2; v.setUint16(o, 16, true); o += 2; s('data'); v.setUint32(o, n * 2, true); o += 4;
+      chunks.forEach(function(c){ for (var i = 0; i < c.length; i++){ var x = Math.max(-1, Math.min(1, c[i])); v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true); o += 2; } });
+      return new Blob([buf], { type:'audio/wav' });
+    }
+    // fallback recorder (works where MediaRecorder throws, e.g. some iPhones): capture raw samples through WebAudio and write a WAV
+    function recStartWav(key, stream){
+      var ac = timerAC(); if (!ac || !ac.createScriptProcessor) throw new Error('no-webaudio');
+      if (ac.state === 'suspended' && ac.resume) ac.resume();
+      var src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), mute = ac.createGain(), chunks = [];
+      mute.gain.value = 0;
+      proc.onaudioprocess = function(e){ chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      src.connect(proc); proc.connect(mute); mute.connect(ac.destination);
+      recState.key = key; recState.stream = stream;
+      recState.rec = { state:'recording', stop:function(){
+        this.state = 'inactive';
+        try{ src.disconnect(); proc.disconnect(); mute.disconnect(); }catch(e){}
+        var k = key; recCleanup(); recState.rec = null; recState.key = null;
+        try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
+        recSave(k, wavBlob(chunks, ac.sampleRate));
+      } };
+    }
     function recStart(key){
       if (recState.rec) recStop();
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){ recSay('⚠ הדפדפן לא תומך בהקלטה (באייפון צריך Safari 14.5 ומעלה).'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ recSay('⚠ הדפדפן לא תומך בהקלטה (באייפון צריך Safari 14.5 ומעלה).'); return; }
+      try{ if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; }catch(e){}   // lets the microphone work after the timer set the session to "ambient"
       navigator.mediaDevices.getUserMedia({ audio:true }).then(function(stream){
-        var type = ''; ['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg'].some(function(t){ if (MediaRecorder.isTypeSupported(t)){ type = t; return true; } return false; });
-        var rec = type ? new MediaRecorder(stream, { mimeType:type }) : new MediaRecorder(stream), chunks = [];
-        recState.key = key; recState.rec = rec; recState.stream = stream;
-        rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
-        rec.onstop = function(){
-          var k = key, blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
-          recCleanup(); recState.rec = null; recState.key = null;
-          try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
-          recSave(k, blob);
-        };
-        rec.start(); recPaint(); recSay('מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
-        recState.timer = setTimeout(function(){ recStop(); }, 3000);
+        var started = false;
+        if (window.MediaRecorder){
+          try{
+            var type = ''; ['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg'].some(function(t){ try{ if (MediaRecorder.isTypeSupported(t)){ type = t; return true; } }catch(e){} return false; });
+            var rec, chunks = [];
+            try{ rec = type ? new MediaRecorder(stream, { mimeType:type }) : new MediaRecorder(stream); }catch(e1){ rec = new MediaRecorder(stream); }
+            rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
+            rec.onstop = function(){
+              var k = key, blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/mp4' });
+              recCleanup(); recState.rec = null; recState.key = null;
+              try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
+              recSave(k, blob);
+            };
+            rec.start();
+            recState.key = key; recState.rec = rec; recState.stream = stream; started = true;
+          }catch(e){ started = false; recState.rec = null; recState.key = null; }
+        }
+        if (!started){ recStartWav(key, stream); }
+        recPaint(); recSay('מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
+        clearTimeout(recState.timer); recState.timer = setTimeout(function(){ recStop(); }, 3000);
       }).catch(function(err){
+        recCleanup();
         var n = (err && err.name) || 'שגיאה', standalone = !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
-        var msg = '⚠ לא הצלחתי לגשת למיקרופון (' + n + ').';
+        var msg = '⚠ לא הצלחתי להקליט (' + n + (err && err.message ? ': ' + err.message : '') + ').';
         if (n === 'NotAllowedError' || n === 'SecurityError'){
           msg += standalone
-            ? ' האפליקציה פתוחה ממסך הבית, ובאייפון חלון כזה לא תמיד מקבל גישה למיקרופון. פתח את הכתובת ישירות ב-Safari, הקלט שם, והאישור יישמר. אפשר גם להקליט באפליקציית "תזכירי קול" ולהעלות את הקובץ עם הכפתור 📁.'
-            : ' ב-Safari: לחץ על "aA" בשורת הכתובת ← הגדרות אתר ← מיקרופון ← אפשר. אם לא מופיעה בקשה: הגדרות ← Safari ← מיקרופון ← שאל/אפשר. אפשר גם להקליט ב"תזכירי קול" ולהעלות עם 📁.';
+            ? ' האפליקציה פתוחה ממסך הבית, ובאייפון חלון כזה לא תמיד מקבל גישה למיקרופון. פתח את הכתובת ישירות ב-Safari.'
+            : ' ב-Safari: "aA" בשורת הכתובת ← הגדרות אתר ← מיקרופון ← אפשר.';
         } else if (n === 'NotFoundError'){ msg += ' לא נמצא מיקרופון במכשיר.'; }
+        else { msg += ' אפשר להקליט ב"תזכירי קול" ולהעלות את הקובץ עם 📁.'; }
         recSay(msg);
       });
     }
