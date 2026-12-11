@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-11 14:00';
+  var APP_VERSION = '2026-12-11 15:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8619,6 +8619,8 @@
       selc('rate', 'מהירות דיבור', [['0.9', 'איטי'], ['1', 'רגיל'], ['1.15', 'מהיר']])
     ]));
     wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerVoice.err = ''; var ok = timerSay('התחל. שלוש, שתיים, אחת. עצור'); if (!ok || !timerHasVoice()){ timerBeep(660, 200); setTimeout(function(){ timerBeep(880, 200); }, 350); } timerPaintVoice(); } }, ['🔊 בדיקת קול']) ]));
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class: timerCfg.voice === false ? 'btn-primary' : 'btn-ghost', onclick:function(){ timerCfg.voice = (timerCfg.voice === false); timerCfg.useRec = true; timerSaveCfg(); render(); } }, [timerCfg.voice === false ? '🎧 מצב מוזיקה פעיל (לחץ לביטול)' : '🎧 הפעל מצב מוזיקה']) ]));
+    wrap.appendChild(el('div', { class:'fhint', style:'text-align:center;margin:0 0 6px;line-height:1.6;' }, ['מצב מוזיקה: הקול המסונתז של האייפון כבוי (הוא זה שעוצר את הספוטיפיי), ובמקומו נשמעים הקלטות שלך וצלילים. כך המוזיקה ממשיכה לנגן.']));
     wrap.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
     // Recorded voice card
     var recBox = el('div', { id:'tmRecRows' });
@@ -8632,11 +8634,19 @@
         var row = el('div', { style:'display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;' }, [
           el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? '✓ ' : '○ ') + c[1]]),
           el('button', { class: isRec ? 'btn-primary' : 'btn-ghost', style:'padding:6px 10px;', onclick:function(){ isRec ? recStop() : recStart(c[0]); } }, [isRec ? '⏹ עצור' : (has ? '⏺ הקלט מחדש' : '⏺ הקלט')]),
+          el('label', { class:'btn-ghost', style:'padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;', title:'העלאת קובץ שמע' }, ['📁', el('input', { type:'file', accept:'audio/*', style:'display:none;', onchange:function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) recSave(c[0], f); } })]),
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ timerPlayClip(c[0]) || recSay('אי אפשר להשמיע – נסה להקליט מחדש.'); } }, ['▶']) : null,
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ tmDbOp('readwrite', function(st){ return st.delete(c[0]); }).then(function(){ delete timerClips[c[0]]; delete timerClipBlobs[c[0]]; recPaint(); }); } }, ['🗑']) : null
         ].filter(Boolean));
         recBox.appendChild(row);
       });
+    }
+    function recSave(k, blob){
+      if (!blob || !blob.size){ recSay('לא נקלט שום קול – נסה שוב.'); recPaint(); return; }
+      var rcd = { blob:blob, type:blob.type };
+      timerClipBlobs[k] = rcd;
+      tmDbOp('readwrite', function(st){ return st.put(rcd, k); }).catch(function(){ recSay('⚠ לא הצלחתי לשמור במכשיר (אולי גלישה בסתר).'); });
+      timerDecode(k, rcd).then(function(){ recPaint(); if (timerClips[k]){ recSay('נשמר. לחץ ▶ כדי לשמוע.'); timerPlayClip(k); } else recSay('⚠ הקובץ לא נקרא (פורמט לא נתמך) – נסה להקליט שוב או קובץ אחר.'); });
     }
     function recCleanup(){ clearTimeout(recState.timer); try{ recState.stream && recState.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} recState.stream = null; }
     function recStart(key){
@@ -8651,15 +8661,20 @@
           var k = key, blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
           recCleanup(); recState.rec = null; recState.key = null;
           try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
-          if (!blob.size){ recSay('לא נקלט שום קול – נסה שוב.'); recPaint(); return; }
-          var rcd = { blob:blob, type:blob.type };
-          timerClipBlobs[k] = rcd;
-          tmDbOp('readwrite', function(st){ return st.put(rcd, k); }).catch(function(){ recSay('⚠ לא הצלחתי לשמור במכשיר (אולי גלישה בסתר).'); });
-          timerDecode(k, rcd).then(function(){ recPaint(); if (timerClips[k]){ recSay('נשמר. לחץ ▶ כדי לשמוע.'); timerPlayClip(k); } else recSay('⚠ ההקלטה לא נקראה – נסה שוב.'); });
+          recSave(k, blob);
         };
         rec.start(); recPaint(); recSay('מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
         recState.timer = setTimeout(function(){ recStop(); }, 3000);
-      }).catch(function(){ recSay('⚠ אין הרשאה למיקרופון. אשר גישה למיקרופון לאתר ונסה שוב.'); });
+      }).catch(function(err){
+        var n = (err && err.name) || 'שגיאה', standalone = !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+        var msg = '⚠ לא הצלחתי לגשת למיקרופון (' + n + ').';
+        if (n === 'NotAllowedError' || n === 'SecurityError'){
+          msg += standalone
+            ? ' האפליקציה פתוחה ממסך הבית, ובאייפון חלון כזה לא תמיד מקבל גישה למיקרופון. פתח את הכתובת ישירות ב-Safari, הקלט שם, והאישור יישמר. אפשר גם להקליט באפליקציית "תזכירי קול" ולהעלות את הקובץ עם הכפתור 📁.'
+            : ' ב-Safari: לחץ על "aA" בשורת הכתובת ← הגדרות אתר ← מיקרופון ← אפשר. אם לא מופיעה בקשה: הגדרות ← Safari ← מיקרופון ← שאל/אפשר. אפשר גם להקליט ב"תזכירי קול" ולהעלות עם 📁.';
+        } else if (n === 'NotFoundError'){ msg += ' לא נמצא מיקרופון במכשיר.'; }
+        recSay(msg);
+      });
     }
     function recStop(){ try{ if (recState.rec && recState.rec.state !== 'inactive') recState.rec.stop(); }catch(e){} }
     var useRecSel = el('select', {}, [ el('option', Object.assign({ value:'true' }, timerCfg.useRec !== false ? { selected:'selected' } : {}), ['להשתמש בהקלטות שלי (מה שלא הוקלט – קול רגיל)']), el('option', Object.assign({ value:'false' }, timerCfg.useRec === false ? { selected:'selected' } : {}), ['לא להשתמש בהקלטות']) ]);
