@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-11 09:30';
+  var APP_VERSION = '2026-12-11 14:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8407,26 +8407,103 @@
   // Training timer: work / rest rounds, spoken in Hebrew ("התחל", "עצור"/"חילוף", counting aloud)
   // ---------------------------------------------------------------
   var TM_KEY = 'tatami-timer-cfg';
-  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1 };
+  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true };
   var timerCfg = (function(){ try{ return Object.assign({}, TM_DEFAULT, JSON.parse(window.localStorage.getItem(TM_KEY) || '{}')); }catch(e){ return Object.assign({}, TM_DEFAULT); } })();
   function timerSaveCfg(){ try{ window.localStorage.setItem(TM_KEY, JSON.stringify(timerCfg)); }catch(e){} }
   var timerRun = { on:false, paused:false, t0:0, pausedAt:0, pausedTotal:0, segs:[], seg:-1, lastKey:'', iv:null, done:false, wake:null };
   var TM_WORDS = ['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר'];
+  var timerVoice = { name:'', ok:null, err:'' };
+  function timerFindVoice(){
+    try{ var vs = window.speechSynthesis.getVoices(); return vs.filter(function(x){ return /^he/i.test(x.lang) || /^iw/i.test(x.lang); })[0] || null; }catch(e){ return null; }
+  }
+  function timerVoiceStatusText(){
+    if (!('speechSynthesis' in window)) return '⚠ הדפדפן הזה לא תומך בדיבור – הספירה תישמע בצלילים בלבד.';
+    if (!timerCfg.voice) return 'הקול כבוי – ספירה בצלילים.';
+    var v = timerFindVoice();
+    if (timerVoice.err) return '⚠ הדפדפן חסם את הקול (' + timerVoice.err + '). לחץ "בדיקת קול" או הפעל מחדש.';
+    if (v) return '✓ קול בעברית זמין: ' + v.name + (timerVoice.ok ? ' · הושמע בהצלחה' : '');
+    return '⚠ לא נמצא קול בעברית במכשיר – הספירה תישמע בצלילים. (באייפון: הגדרות ← נגישות ← תוכן מדובר ← קולות ← עברית. באנדרואיד: הגדרות דיבור של Google.)';
+  }
+  function timerPaintVoice(){ var n = document.getElementById('tmVoiceStatus'); if (n) n.textContent = timerVoiceStatusText(); }
+  try{ if ('speechSynthesis' in window){ window.speechSynthesis.onvoiceschanged = timerPaintVoice; } }catch(e){}
+  function timerHasVoice(){ return !!(timerCfg.voice && ('speechSynthesis' in window) && timerFindVoice()); }
   function timerSay(text){
-    if (!timerCfg.voice) return;
+    var ck = timerClipFor(text); if (ck && timerPlayClip(ck)) return true;
+    if (!timerCfg.voice) return false;
     try{
-      if (!('speechSynthesis' in window)) return;
-      var ss = window.speechSynthesis; ss.cancel();
+      if (!('speechSynthesis' in window)) return false;
+      var ss = window.speechSynthesis;
+      if (ss.speaking || ss.pending){ ss.cancel(); }
       var u = new SpeechSynthesisUtterance(text); u.lang = 'he-IL'; u.rate = Number(timerCfg.rate) || 1; u.volume = 1;
-      var v = ss.getVoices().filter(function(x){ return /^he/i.test(x.lang) || /iw/i.test(x.lang); })[0];
-      if (v) u.voice = v;
-      ss.speak(u);
-    }catch(e){}
+      var v = timerFindVoice(); if (v){ u.voice = v; u.lang = v.lang; }
+      u.onstart = function(){ timerVoice.ok = true; timerVoice.err = ''; timerPaintVoice(); };
+      u.onerror = function(e){ if (e && e.error && e.error !== 'canceled' && e.error !== 'interrupted'){ timerVoice.err = e.error; timerPaintVoice(); } };
+      timerRun.utt = u;                       // keep a reference (some browsers drop speech if the object is garbage-collected)
+      ss.resume(); ss.speak(u);
+      return true;
+    }catch(e){ return false; }
+  }
+  // spoken number or, when there is no Hebrew voice / voice is off, a beep
+  function timerCue(text, beepHz, beepMs){
+    if (timerClipFor(text) || timerHasVoice()){ timerSay(text); } else { timerBeep(beepHz || 660, beepMs || 140); }
+  }
+  // ---- Recorded voice (e.g. a student's voice): clips stored on this device in IndexedDB, played through WebAudio so they mix with Spotify ----
+  var TM_CLIPS = [['start','התחל'],['stop','עצור'],['swap','חילוף'],['prep','התכוננו'],['done','סיימנו, כל הכבוד']];
+  (function(){ for (var i = 1; i <= 10; i++) TM_CLIPS.push(['n' + i, String(i) + ' – ' + TM_WORDS[i]]); })();
+  var timerClips = {};          // key -> { buf:AudioBuffer, off:seconds }
+  var timerClipBlobs = {};      // key -> { blob, type }
+  function timerClipKey(text){
+    if (text === 'התחל') return 'start'; if (text === 'עצור') return 'stop'; if (text === 'חילוף') return 'swap'; if (text === 'התכוננו') return 'prep';
+    var i = TM_WORDS.indexOf(text); return (i >= 1 && i <= 10) ? 'n' + i : '';
+  }
+  function tmDb(){
+    return new Promise(function(res, rej){
+      try{ var r = indexedDB.open('tatami-timer-voice', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('clips'); }; r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); }; }catch(e){ rej(e); }
+    });
+  }
+  function tmDbOp(mode, fn){
+    return tmDb().then(function(db){ return new Promise(function(res, rej){ var tx = db.transaction('clips', mode), st = tx.objectStore('clips'), out = fn(st); tx.oncomplete = function(){ res(out && out.result); }; tx.onerror = function(){ rej(tx.error); }; }); });
+  }
+  function timerAC(){
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    if (!timerRun.ac) timerRun.ac = new AC();
+    return timerRun.ac;
+  }
+  function timerDecode(key, rec){
+    var ac = timerAC(); if (!ac) return Promise.resolve();
+    return rec.blob.arrayBuffer().then(function(ab){
+      return new Promise(function(res, rej){ var p = ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    }).then(function(buf){
+      var d = buf.getChannelData(0), off = 0, th = 0.03;      // trim the silence before the word
+      for (var i = 0; i < d.length; i++){ if (Math.abs(d[i]) > th){ off = Math.max(0, i / buf.sampleRate - 0.04); break; } }
+      timerClips[key] = { buf: buf, off: off };
+    }).catch(function(){ delete timerClips[key]; });
+  }
+  function timerLoadClips(){
+    return tmDbOp('readonly', function(st){ return st.getAll(); }).then(function(all){
+      return tmDbOp('readonly', function(st){ return st.getAllKeys(); }).then(function(keys){
+        timerClipBlobs = {}; var jobs = [];
+        keys.forEach(function(k, i){ timerClipBlobs[k] = all[i]; jobs.push(timerDecode(k, all[i])); });
+        return Promise.all(jobs);
+      });
+    }).catch(function(){});
+  }
+  function timerClipFor(text){ if (timerCfg.useRec === false) return null; var k = timerClipKey(text); return (k && timerClips[k]) ? k : null; }
+  function timerPlayClip(key, onend){
+    try{
+      var c = timerClips[key], ac = timerAC(); if (!c || !ac) return false;
+      if (ac.state === 'suspended' && ac.resume) ac.resume();
+      var s = ac.createBufferSource(), g = ac.createGain(); s.buffer = c.buf; g.gain.value = 1.6;
+      s.connect(g); g.connect(ac.destination);
+      if (onend) s.onended = onend;
+      try{ if (timerRun.src) timerRun.src.stop(); }catch(e){}
+      timerRun.src = s; s.start(0, c.off);
+      return true;
+    }catch(e){ return false; }
   }
   function timerBeep(freq, ms){
     try{
-      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      timerRun.ac = timerRun.ac || new AC();
+      if (!timerAC()) return;
       var o = timerRun.ac.createOscillator(), g = timerRun.ac.createGain();
       o.frequency.value = freq; g.gain.value = 0.15; o.connect(g); g.connect(timerRun.ac.destination); o.start(); o.stop(timerRun.ac.currentTime + ms/1000);
     }catch(e){}
@@ -8459,6 +8536,7 @@
   }
   function timerTick(){
     if (!timerRun.on || timerRun.paused) return;
+    try{ if (window.speechSynthesis && window.speechSynthesis.speaking){ window.speechSynthesis.resume(); } }catch(e){}
     var t = timerElapsed(), segs = timerRun.segs, total = segs.length ? segs[segs.length - 1].end : 0;
     if (t >= total){ timerFinish(); return; }
     var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
@@ -8475,9 +8553,9 @@
       timerRun.lastKey = key;
       if (!firstOfSeg || sg.type !== 'work'){ /* numbers are spoken on every new whole second except the very first second of the segment (the command word covers it) */ }
       if (!firstOfSeg){
-        if (sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN && rem >= 1){ timerSay(timerNum(rem)); if (rem <= 3) timerBeep(700, 120); }
-        else if (sg.type === 'rest' && timerCfg.restCount !== 'off' && rem >= 1 && (timerCfg.restCount === 'all' || rem <= 5)){ timerSay(timerNum(rem)); }
-        else if (sg.type === 'prep' && rem >= 1){ timerSay(timerNum(rem)); }
+        if (sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN && rem >= 1){ timerCue(timerNum(rem), rem <= 3 ? 980 : 700, rem <= 3 ? 200 : 120); }
+        else if (sg.type === 'rest' && timerCfg.restCount !== 'off' && rem >= 1 && (timerCfg.restCount === 'all' || rem <= 5)){ timerCue(timerNum(rem), rem <= 3 ? 880 : 500, 120); }
+        else if (sg.type === 'prep' && rem >= 1){ timerCue(timerNum(rem), 600, 120); }
       }
     }
     timerPaint();
@@ -8491,20 +8569,25 @@
   function timerFinish(){
     // the last round ends with the stop word, then the closing line
     timerRun.on = false; timerRun.done = true; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
-    timerSay(timerCfg.endWord + '. סיימנו. כל הכבוד'); timerBeep(520, 600);
+    var ek = timerClipFor(timerCfg.endWord);
+    if (ek && timerClips.done && timerCfg.useRec !== false){ timerPlayClip(ek, function(){ timerPlayClip('done'); }); }
+    else if (ek){ timerPlayClip(ek, function(){ timerSay('סיימנו. כל הכבוד'); }); }
+    else { timerSay(timerCfg.endWord + '. סיימנו. כל הכבוד'); }
+    timerBeep(520, 600);
     timerPaint(); var b = document.getElementById('tmGo'); if (b) b.textContent = '▶ התחל שוב';
   }
   function timerStart(){
     timerCfg.work = Math.max(1, Number(timerCfg.work) || 40); timerCfg.rounds = Math.max(1, Number(timerCfg.rounds) || 1);
     timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false;
     timerRun.on = true; timerRun.done = false; timerRun.seg = -1; timerRun.lastKey = '';
-    timerSay(' '); // unlocks speech on iPhone/Android (must happen inside the tap)
+    try{ if (navigator.audioSession){ navigator.audioSession.type = 'ambient'; } }catch(e){}   // lets Safari mix our sounds with music playing in another app
+    try{ var ac0 = timerAC(); if (ac0 && ac0.state === 'suspended') ac0.resume(); }catch(e){}
     timerWake(true);
     clearInterval(timerRun.iv); timerRun.iv = setInterval(timerTick, 100); timerTick();
   }
   function timerPauseToggle(){
     if (!timerRun.on) return;
-    if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} }
+    if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} try{ if (timerRun.src) timerRun.src.stop(); }catch(e){} }
     else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; }
   }
   function timerReset(){
@@ -8532,10 +8615,73 @@
       selc('endWord', 'מה אומר בסוף פעילות', [['עצור', 'עצור'], ['חילוף', 'חילוף']]),
       num('lastN', 'ספירה בקול בשניות האחרונות של הפעילות (0 = כבוי)', 0),
       selc('restCount', 'ספירה בקול בזמן ההתכוננות', [['all', 'כל שנייה'], ['last5', '5 שניות אחרונות'], ['off', 'בלי ספירה']]),
-      selc('voice', 'קול', [['true', 'דלוק'], ['false', 'כבוי (צלילים בלבד)']]),
+      selc('voice', 'קול', [['true', 'קול בעברית (ואם אין – צלילים)'], ['false', 'צלילים בלבד (מתאים לשילוב עם מוזיקה)']]),
       selc('rate', 'מהירות דיבור', [['0.9', 'איטי'], ['1', 'רגיל'], ['1.15', 'מהיר']])
     ]));
-    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerSay('התחל. שלוש, שתיים, אחת. עצור'); } }, ['🔊 בדיקת קול']) ]));
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerVoice.err = ''; var ok = timerSay('התחל. שלוש, שתיים, אחת. עצור'); if (!ok || !timerHasVoice()){ timerBeep(660, 200); setTimeout(function(){ timerBeep(880, 200); }, 350); } timerPaintVoice(); } }, ['🔊 בדיקת קול']) ]));
+    wrap.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
+    // Recorded voice card
+    var recBox = el('div', { id:'tmRecRows' });
+    var recMsg = el('div', { class:'fhint', id:'tmRecMsg', style:'margin:6px 0;min-height:18px;' }, ['']);
+    var recState = { key:null, rec:null, stream:null, timer:null };
+    function recSay(t){ recMsg.textContent = t; }
+    function recPaint(){
+      recBox.innerHTML = '';
+      TM_CLIPS.forEach(function(c){
+        var has = !!timerClipBlobs[c[0]], isRec = recState.key === c[0];
+        var row = el('div', { style:'display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;' }, [
+          el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? '✓ ' : '○ ') + c[1]]),
+          el('button', { class: isRec ? 'btn-primary' : 'btn-ghost', style:'padding:6px 10px;', onclick:function(){ isRec ? recStop() : recStart(c[0]); } }, [isRec ? '⏹ עצור' : (has ? '⏺ הקלט מחדש' : '⏺ הקלט')]),
+          has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ timerPlayClip(c[0]) || recSay('אי אפשר להשמיע – נסה להקליט מחדש.'); } }, ['▶']) : null,
+          has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ tmDbOp('readwrite', function(st){ return st.delete(c[0]); }).then(function(){ delete timerClips[c[0]]; delete timerClipBlobs[c[0]]; recPaint(); }); } }, ['🗑']) : null
+        ].filter(Boolean));
+        recBox.appendChild(row);
+      });
+    }
+    function recCleanup(){ clearTimeout(recState.timer); try{ recState.stream && recState.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} recState.stream = null; }
+    function recStart(key){
+      if (recState.rec) recStop();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){ recSay('⚠ הדפדפן לא תומך בהקלטה (באייפון צריך Safari 14.5 ומעלה).'); return; }
+      navigator.mediaDevices.getUserMedia({ audio:true }).then(function(stream){
+        var type = ''; ['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg'].some(function(t){ if (MediaRecorder.isTypeSupported(t)){ type = t; return true; } return false; });
+        var rec = type ? new MediaRecorder(stream, { mimeType:type }) : new MediaRecorder(stream), chunks = [];
+        recState.key = key; recState.rec = rec; recState.stream = stream;
+        rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = function(){
+          var k = key, blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
+          recCleanup(); recState.rec = null; recState.key = null;
+          try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
+          if (!blob.size){ recSay('לא נקלט שום קול – נסה שוב.'); recPaint(); return; }
+          var rcd = { blob:blob, type:blob.type };
+          timerClipBlobs[k] = rcd;
+          tmDbOp('readwrite', function(st){ return st.put(rcd, k); }).catch(function(){ recSay('⚠ לא הצלחתי לשמור במכשיר (אולי גלישה בסתר).'); });
+          timerDecode(k, rcd).then(function(){ recPaint(); if (timerClips[k]){ recSay('נשמר. לחץ ▶ כדי לשמוע.'); timerPlayClip(k); } else recSay('⚠ ההקלטה לא נקראה – נסה שוב.'); });
+        };
+        rec.start(); recPaint(); recSay('מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
+        recState.timer = setTimeout(function(){ recStop(); }, 3000);
+      }).catch(function(){ recSay('⚠ אין הרשאה למיקרופון. אשר גישה למיקרופון לאתר ונסה שוב.'); });
+    }
+    function recStop(){ try{ if (recState.rec && recState.rec.state !== 'inactive') recState.rec.stop(); }catch(e){} }
+    var useRecSel = el('select', {}, [ el('option', Object.assign({ value:'true' }, timerCfg.useRec !== false ? { selected:'selected' } : {}), ['להשתמש בהקלטות שלי (מה שלא הוקלט – קול רגיל)']), el('option', Object.assign({ value:'false' }, timerCfg.useRec === false ? { selected:'selected' } : {}), ['לא להשתמש בהקלטות']) ]);
+    useRecSel.addEventListener('change', function(e){ timerCfg.useRec = e.target.value === 'true'; timerSaveCfg(); });
+    var recDet = el('details', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
+      el('summary', { style:'font-weight:700;cursor:pointer;' }, ['🎙 הקלטת הספירה בקול של תלמיד']),
+      el('div', { class:'fhint', style:'margin:6px 0;line-height:1.6;' }, ['מקליטים כל מילה בנפרד: "התחל", "עצור"/"חילוף", "התכוננו", הספרות 1–10 ו"סיימנו, כל הכבוד". כדאי שכל מילה תהיה קצרה (פחות משנייה) כדי שהספירה תתאים לקצב. ההקלטות נשמרות במכשיר הזה בלבד, אז כדאי להקליט על הטלפון שבו משתמשים בטיימר.']),
+      useRecSel, recMsg, recBox
+    ]);
+    wrap.appendChild(recDet);
+    recPaint();
+    timerLoadClips().then(recPaint);
+    // Spotify: paste a playlist/album/track link and the player sits here, so the music keeps going while the timer runs
+    var spIn = el('input', { type:'text', dir:'ltr', placeholder:'הדבק כאן קישור ספוטיפיי (פלייליסט / אלבום / שיר)', value:timerCfg.spotify || '', style:'width:100%;padding:8px;' });
+    spIn.addEventListener('change', function(e){ timerCfg.spotify = e.target.value.trim(); timerSaveCfg(); render(); });
+    var spM = String(timerCfg.spotify || '').match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track|artist|show|episode)\/([A-Za-z0-9]+)/);
+    wrap.appendChild(el('div', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
+      el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎵 מוזיקה מספוטיפיי בזמן הטיימר']),
+      spIn,
+      spM ? el('iframe', { src:'https://open.spotify.com/embed/' + spM[1] + '/' + spM[2] + '?utm_source=generator', width:'100%', height:'152', frameborder:'0', allow:'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', loading:'lazy', style:'border-radius:12px;margin-top:8px;border:0;' }) : null,
+      el('div', { class:'fhint', style:'margin-top:6px;line-height:1.6;' }, ['הנגן נשאר על המסך ואפשר להפעיל ממנו מוזיקה לפני שמתחילים. כדי לשמוע שירים שלמים (ולא רק 30 שניות) צריך להיות מחובר לספוטיפיי באותו דפדפן. אפשר גם להפעיל מוזיקה באפליקציית ספוטיפיי ואז לחזור לכאן; חלק מהמכשירים משתיקים או מנמיכים את המוזיקה בזמן שהטיימר מדבר, ואז הצלילים (בלי קול) הם הפתרון הטוב ביותר.'])
+    ].filter(Boolean)));
     app.appendChild(wrap);
     setTimeout(timerPaint, 0);
   }
