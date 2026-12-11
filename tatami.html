@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-08 19:00';
+  var APP_VERSION = '2026-12-11 09:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -2695,19 +2695,26 @@
       'המשך'
     );
   }
+  // Equipment to bring (a size is written and the dot is still red). A new session can't be marked until this is handled.
+  function equipItemsFor(groupId){
+    return state.students.filter(function(s){ return s.groupId === groupId && !s.trashed && !s.archived && s.status !== 'out' && s.shirtSize && !s.shirtReceived; });
+  }
   function addSession(groupId, dateISO){
     var g = state.groups.find(function(x){return x.id===groupId;});
-    if (!g) return;
-    if (g.sessions.indexOf(dateISO) !== -1){ showToast('כבר קיים מפגש בתאריך זה.'); return; }
+    if (!g) return false;
+    if (g.sessions.indexOf(dateISO) !== -1){ showToast('כבר קיים מפגש בתאריך זה.'); return false; }
     g.sessions.push(dateISO);
     g.sessions.sort();
+    if (equipItemsFor(groupId).length){ g.equipPending = (g.equipPending || []).filter(function(d){ return d !== dateISO; }).concat(dateISO); }
     scheduleSave();
+    return true;
   }
   function removeSession(groupId, dateISO){
     openConfirm('להסיר את המפגש מ-'+shortDate(dateISO)+'? הנוכחות שנרשמה עבורו תימחק.', function(){
       var g = state.groups.find(function(x){return x.id===groupId;});
       if (!g) return;
       g.sessions = g.sessions.filter(function(d){return d!==dateISO;});
+      g.equipPending = (g.equipPending || []).filter(function(d){ return d !== dateISO; });
       state.students.forEach(function(s){
         if (s.groupId===groupId){ s.attendance = s.attendance.filter(function(d){return d!==dateISO;}); }
       });
@@ -3076,6 +3083,11 @@
   function toggleAttendance(studentId, dateISO){
     var s = state.students.find(function(x){return x.id===studentId;});
     if (!s) return;
+    var eg = state.groups.find(function(x){ return x.id === s.groupId; });
+    if (eg && (eg.equipPending || []).indexOf(dateISO) !== -1){
+      if (equipItemsFor(eg.id).length){ openModal({ type:'equipCheck', groupId:eg.id, date:dateISO, locked:true }); return; }
+      eg.equipPending = eg.equipPending.filter(function(d){ return d !== dateISO; });      // nothing left to bring: the lock lifts by itself
+    }
     var idx = s.attendance.indexOf(dateISO);
     if (idx === -1) s.attendance.push(dateISO); else s.attendance.splice(idx,1);
     attJournalAdd(studentId, dateISO, idx === -1);
@@ -9459,6 +9471,32 @@
       refreshMissing();
     }
 
+    else if (m.type === 'equipCheck'){
+      var eGrp = state.groups.find(function(x){ return x.id === m.groupId; });
+      m.res = m.res || {}; m.ids = m.ids || equipItemsFor(m.groupId).map(function(s){ return s.id; });
+      var eRows = m.ids.map(function(id){ return state.students.find(function(s){ return s.id === id; }); }).filter(Boolean);
+      var allDone = eRows.every(function(s){ return m.res[s.id] || s.shirtReceived; });
+      var list = el('div', { style:'display:flex;flex-direction:column;gap:8px;margin:10px 0;' }, eRows.map(function(s){
+        var st = s.shirtReceived ? 'given' : m.res[s.id];
+        return el('div', { style:'display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:' + (st === 'given' ? '#e6f4e8' : (st === 'na' ? '#f1f1f1' : '#FBE2E0')) + ';' }, [
+          el('div', {}, [ el('b', {}, [s.name]), el('span', { style:'margin-inline-start:8px;color:var(--muted);' }, ['חולצה מידה ' + s.shirtSize]) ]),
+          el('div', { style:'display:flex;gap:6px;' }, [
+            el('button', { class: st === 'given' ? 'btn-primary' : 'btn-ghost', onclick:function(){ s.shirtReceived = true; m.res[s.id] = 'given'; scheduleSave(); render(); } }, [st === 'given' ? '✓ סופק' : 'הציוד סופק']),
+            el('button', { class: st === 'na' ? 'btn-primary' : 'btn-ghost', onclick:function(){ if (s.shirtReceived){ s.shirtReceived = false; } m.res[s.id] = 'na'; scheduleSave(); render(); } }, [st === 'na' ? '✓ לא רלוונטי' : 'לא רלוונטי'])
+          ])
+        ]);
+      }));
+      content = el('div', { class:'modal' }, [
+        el('h2', {}, ['ציוד להביא לילדים – ' + (eGrp ? eGrp.name : '') + ' · ' + shortDate(m.date)]),
+        el('div', { style:'font-size:13px;color:var(--muted);line-height:1.6;' }, ['לפני שמסמנים נוכחות במפגש הזה, סמן לכל ילד אם הציוד סופק או שהוא לא רלוונטי. "לא רלוונטי" משאיר את הציוד אדום, ויופיע שוב במפגש הבא.']),
+        list,
+        el('div', { class:'modal-actions' }, [
+          el('button', { class:'btn-ghost', onclick:function(){ eRows.forEach(function(s){ s.shirtReceived = true; m.res[s.id] = 'given'; }); scheduleSave(); render(); } }, ['הכל סופק']),
+          el('button', Object.assign({ class:'btn-primary', onclick:function(){ if (eGrp){ eGrp.equipPending = (eGrp.equipPending || []).filter(function(d){ return d !== m.date; }); } scheduleSave(); closeModal(); } }, allDone ? {} : { disabled:'disabled' }), [allDone ? 'המשך לסימון נוכחות' : 'סמן את כל הילדים כדי להמשיך'])
+        ])
+      ]);
+    }
+
     else if (m.type === 'addSession'){
       var dateInput = el('input',{type:'date', value: todayISO()});
       content = el('div',{class:'modal'},[
@@ -9467,8 +9505,10 @@
         el('div',{class:'modal-actions'},[
           el('button',{class:'btn-ghost', onclick:closeModal},['ביטול']),
           el('button',{class:'btn-primary', onclick:function(){
-            if (dateInput.value){ addSession(m.groupId, dateInput.value); }
-            closeModal();
+            var added = dateInput.value ? addSession(m.groupId, dateInput.value) : false;
+            var gx = state.groups.find(function(x){ return x.id === m.groupId; });
+            if (added && gx && (gx.equipPending || []).indexOf(dateInput.value) !== -1){ openModal({ type:'equipCheck', groupId:m.groupId, date:dateInput.value, locked:true }); }
+            else { closeModal(); }
           }},['הוספה'])
         ])
       ]);
@@ -10386,7 +10426,7 @@
       setTimeout(function(){ subRenameInput.focus(); },0);
     }
 
-    var overlay = el('div',{class:'modal-overlay', onclick:function(e){ if (e.target===overlay) closeModal(); }},[content]);
+    var overlay = el('div',{class:'modal-overlay', onclick:function(e){ if (e.target===overlay && !(state.modal && state.modal.locked)) closeModal(); }},[content]);
     return overlay;
   }
 
