@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-12 10:20';
+  var APP_VERSION = '2026-12-12 10:40';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -5458,7 +5458,7 @@
       state.students.filter(function(s){ return s.groupId === g.id && !s.trashed; }).forEach(function(s){
         var r = muniAmounts(s, g, months, price, cfg.denom), nm = splitName(s.name);
         if (r.counts.some(function(n){ return n >= 2; })){
-          rows.push({ sid:s.id, include:true, first:nm.first, last:nm.last, disc:0, note:'', amounts:r.amounts, counts:r.counts, held:r.held, archived:!!s.archived, status:s.status });
+          rows.push({ sid:s.id, include:true, first:nm.first, last:nm.last, disc:(s.discount ? (M.discounts.indexOf(10) >= 0 ? 10 : 0) : 0), note:'', amounts:r.amounts, counts:r.counts, held:r.held, archived:!!s.archived, status:s.status });
         } else if (r.counts.some(function(n){ return n === 1; })){ once.push(s.name); }
       });
       rows.sort(function(a, b){ return (a.last + ' ' + a.first).localeCompare(b.last + ' ' + b.first, 'he'); });
