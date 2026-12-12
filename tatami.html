@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-11 16:00';
+  var APP_VERSION = '2026-12-12 10:20';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -2077,6 +2077,7 @@
       if ((b.billingNumber||'') !== (c.billingNumber||'')){ edits.push('מס\' חיוב'); }
       if (!!b.daycare !== !!c.daycare){ edits.push('צהרון'); }
       if (!!b.isFemale !== !!c.isFemale){ edits.push('מגדר'); }
+      if (!!b.discount !== !!c.discount){ edits.push('הנחה'); }
       if (edits.length){ add('sEdit', '✏️ '+c.name+': עודכנו '+edits.join(', ')); }
       // payments (skipped when the status changed — that auto-fills payments and would be noise)
       if (!statusChanged){
@@ -4240,7 +4241,8 @@
 
     var tbody = el('tbody',{});
     students.forEach(function(s){
-      var nameCellContent = [s.name];
+      var nameCellContent = [s.name + (s.discount ? ' (הנחה)' : '')];
+      nameCellContent.push(el('label', { class:'name-date-note', style:'display:block;cursor:pointer;' }, [ el('input', Object.assign({ type:'checkbox', onchange:function(e){ updateStudent(s.id, { discount: e.target.checked }); scheduleSave(); render(); } }, s.discount ? { checked:'checked' } : {})), ' משלם בהנחה' ]));
       if (s.phone){ var waL = waLinkFor(s.phone); nameCellContent.push(waL ? el('a',{class:'name-phone', href:waL, target:'_blank', rel:'noopener', title:'פתח וואטסאפ'},[s.phone]) : el('span',{class:'name-phone'},[s.phone])); }
       if (s.status === 'joined' && s.joinedDate){
         nameCellContent.push(el('div',{class:'name-date-note'},['הצטרף: '+shortDate(s.joinedDate)]));
@@ -5411,11 +5413,11 @@
     return out;
   }
   function splitName(full){ var t = String(full || '').trim().split(/\s+/); return { first: t[0] || '', last: t.slice(1).join(' ') }; }
-  // How much a child pays for each month: attended at least twice -> price x (lessons attended / lessons held), never more than the full price.
+  // Every child included in the report gets the full monthly price in every month (attendance only decides who is included). The amounts can be lowered by hand in the preview.
   function muniAmounts(s, g, months, price, denom){
     var counts = months.map(function(m){ return (s.attendance || []).filter(function(d){ return String(d).slice(0, 7) === m; }).length; });
     var held = months.map(function(m){ return (g.sessions || []).filter(function(d){ return String(d).slice(0, 7) === m; }).length; });
-    var amounts = counts.map(function(n, i){ if (n < 2) return 0; var D = denom === 'four' ? 4 : (held[i] || 4); return Math.round(price * Math.min(1, n / D) * 100) / 100; });
+    var amounts = counts.map(function(n, i){ return Math.round((+price || 0) * 100) / 100; });   // everyone in the report gets the full monthly price, whatever their attendance
     return { counts:counts, held:held, amounts:amounts };
   }
   function muniLoad(){
@@ -5460,7 +5462,20 @@
         } else if (r.counts.some(function(n){ return n === 1; })){ once.push(s.name); }
       });
       rows.sort(function(a, b){ return (a.last + ' ' + a.first).localeCompare(b.last + ' ' + b.first, 'he'); });
-      out.push({ sheetIdx: idx + 1, gid:g.id, gname: sh.name || g.name, price:price, rows:rows, once:once, months:months, vat:'כן', mat:sh.mat, ind:sh.ind });
+      // children who missed 3 or more lessons in a row (more than 2), within the report months and counted from their first attendance
+      var today = todayISO(), sess = (g.sessions || []).filter(function(d){ return months.indexOf(String(d).slice(0, 7)) >= 0 && d <= today; }).sort();
+      var absent = [];
+      rows.forEach(function(r){
+        var st = state.students.find(function(x){ return x.id === r.sid; }); if (!st) return;
+        var att = st.attendance || [], first = att.slice().sort()[0] || '', runs = [], cur = [];
+        sess.forEach(function(d){
+          if (d < first) return;
+          if (att.indexOf(d) >= 0){ if (cur.length > 2) runs.push(cur); cur = []; } else { cur.push(d); }
+        });
+        if (cur.length > 2) runs.push(cur);
+        if (runs.length) absent.push({ name:st.name, sid:r.sid, row:r, runs:runs });
+      });
+      out.push({ sheetIdx: idx + 1, gid:g.id, gname: sh.name || g.name, price:price, rows:rows, once:once, absent:absent, months:months, vat:'כן', mat:sh.mat, ind:sh.ind });
     });
     M.preview = out;
   }
@@ -5688,7 +5703,7 @@
         fField('החודש הראשון בדוח', inp('start', '', 'month')), fField('כמה חודשים', monthsSel), fField('תאריך ביצוע הדוח', inp('reportDate', '', 'date'))
       ]),
       el('div', { class:'fhint' }, ['חודשי הדוח: ' + (mlist.map(function(m){ return HEB_MONTHS[+m.split('-')[1] - 1] + ' ' + m.split('-')[0]; }).join(', ') || '—')]),
-      fField('סכום החודש לילד שהיה חלקית', denomSel, 'ילד ששילם חצי חודש: מחיר החודש × המפגשים שהיה ÷ המפגשים באותו חודש. נכלל בדוח מי שהיה לפחות פעמיים באותו חודש, בכל סטטוס.')
+      el('div', { class:'fhint' }, ['כל ילד שנכלל בדוח נרשם במחיר החודש המלא של הקבוצה בכל חודש, בלי קשר לנוכחות. נכלל בדוח מי שהיה לפחות פעמיים באחד החודשים. אפשר להוריד סכום ידנית בתצוגה המקדימה, ושם מופיעים גם הילדים עם חיסורים רצופים.'])
     ]));
 
     // 3) groups -> the template's group sheets
@@ -5747,7 +5762,30 @@
       if (pv.once.length){ card.appendChild(el('details', { class:'muni-once' }, [ el('summary', {}, ['לא נכללו: היו רק פעם אחת באחד החודשים (' + pv.once.length + ')']), el('div', { class:'fhint' }, [pv.once.join(', ')]) ])); }
       box.appendChild(card); recompute();
     });
-    box.appendChild(el('button', { class:'btn-primary muni-download-btn', onclick:muniDownload }, ['⬇ הורד את קובץ העירייה']));
+    var fmtD = function(d){ var p = String(d).split('-'); return (+p[2]) + '.' + (+p[1]); };
+    var absBox = el('div', { class:'muni-abs', style:'margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff8ec;' });
+    var dlBtn = el('div', { style:'margin-top:12px;' }, [ el('button', { class:'btn-primary muni-download-btn', onclick:muniDownload }, ['⬇ הורד את קובץ העירייה']) ]);
+    // lists only children who are in the report (checked) and have more than 2 lessons missed in a row
+    var paintAbs = function(){
+      var absAll = [];
+      M.preview.forEach(function(pv){ (pv.absent || []).forEach(function(a){ if (a.row && a.row.include) absAll.push({ g:pv.gname, a:a }); }); });
+      absBox.innerHTML = '';
+      absBox.appendChild(el('div', { style:'font-weight:700;margin-bottom:4px;' }, ['⚠ ילדים שבדוח עם יותר מ-2 חיסורים רצופים (' + absAll.length + ')']));
+      absBox.appendChild(el('div', { class:'fhint', style:'margin-bottom:6px;' }, ['רק ילדים שנכללים בדוח. לפי מפגשים שכבר התקיימו בחודשי הדוח, מהמפגש הראשון שהילד הגיע אליו. כדי לרשום לילד מחיר נמוך מהמלא, ערוך את הסכום או בחר הנחה בטבלה למעלה.']));
+      if (!absAll.length){ absBox.appendChild(el('div', { class:'fhint' }, ['אין ילדים כאלה בדוח.'])); }
+      absAll.forEach(function(x){
+        absBox.appendChild(el('div', { style:'padding:6px 0;border-top:1px solid var(--line);line-height:1.6;' }, [
+          el('b', {}, [x.a.name]), el('span', { class:'fhint' }, [' · ' + x.g])
+        ].concat(x.a.runs.map(function(run){
+          var ms = run.map(function(d){ return HEB_MONTHS[+String(d).split('-')[1] - 1]; }).filter(function(m, i, arr){ return arr.indexOf(m) === i; }).join(' / ');
+          return el('div', {}, ['• ' + run.length + ' חיסורים רצופים: ' + run.map(fmtD).join(', ') + ' (' + ms + ')']);
+        }))));
+      });
+    };
+    box.addEventListener('change', function(e){ if (e.target && e.target.type === 'checkbox') paintAbs(); });
+    paintAbs();
+    box.appendChild(absBox);
+    box.appendChild(dlBtn);
     return box;
   }
 
@@ -8490,9 +8528,13 @@
   }
   function timerClipFor(text){ if (timerCfg.useRec === false) return null; var k = timerClipKey(text); return (k && timerClips[k]) ? k : null; }
   // experimental: ask iOS to treat our sound as a short "transient" one, which may lower other apps' music instead of just mixing with it
+  // 'ambient' mixes with music from another app but is muted by the silent switch and can leave Hebrew speech silent; so it is used only in music mode
+  function timerSession(){
+    try{ if (navigator.audioSession){ navigator.audioSession.type = (timerCfg.voice === false) ? 'ambient' : 'auto'; } }catch(e){}
+  }
   function timerDuck(ms){
     try{
-      if (!timerCfg.duck || !navigator.audioSession) return;
+      if (true || !timerCfg.duck || !navigator.audioSession) return;   // ducking could not be made to work on iPhone: disabled
       navigator.audioSession.type = 'transient';
       clearTimeout(timerRun.duckT);
       timerRun.duckT = setTimeout(function(){ try{ navigator.audioSession.type = 'ambient'; }catch(e){} }, (ms || 700) + 400);
@@ -8591,7 +8633,7 @@
     timerCfg.work = Math.max(1, Number(timerCfg.work) || 40); timerCfg.rounds = Math.max(1, Number(timerCfg.rounds) || 1);
     timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false;
     timerRun.on = true; timerRun.done = false; timerRun.seg = -1; timerRun.lastKey = '';
-    try{ if (navigator.audioSession){ navigator.audioSession.type = 'ambient'; } }catch(e){}   // lets Safari mix our sounds with music playing in another app
+    timerSession();   // music mode: mix with music from another app; otherwise the normal session so speech is audible
     try{ var ac0 = timerAC(); if (ac0 && ac0.state === 'suspended') ac0.resume(); }catch(e){}
     timerWake(true);
     clearInterval(timerRun.iv); timerRun.iv = setInterval(timerTick, 100); timerTick();
@@ -8633,7 +8675,6 @@
     wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class: timerCfg.voice === false ? 'btn-primary' : 'btn-ghost', onclick:function(){ timerCfg.voice = (timerCfg.voice === false); timerCfg.useRec = true; timerSaveCfg(); render(); } }, [timerCfg.voice === false ? '🎧 מצב מוזיקה פעיל (לחץ לביטול)' : '🎧 הפעל מצב מוזיקה']) ]));
     var duckSel = el('select', {}, [ el('option', Object.assign({ value:'false' }, !timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: כבוי (מערבב בלבד)']), el('option', Object.assign({ value:'true' }, timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: ניסיוני – לנסות להנמיך בזמן ספירה']) ]);
     duckSel.addEventListener('change', function(e){ timerCfg.duck = e.target.value === 'true'; timerSaveCfg(); });
-    wrap.appendChild(el('div', { class:'tm-ctl' }, [ duckSel ]));
     wrap.appendChild(el('div', { class:'fhint', style:'text-align:center;margin:0 0 6px;line-height:1.6;' }, ['מצב מוזיקה: הקול המסונתז של האייפון כבוי (הוא זה שעוצר את הספוטיפיי), ובמקומו נשמעים הקלטות שלך וצלילים. כך המוזיקה ממשיכה לנגן.']));
     wrap.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
     // Recorded voice card
@@ -8685,7 +8726,7 @@
         this.state = 'inactive';
         try{ src.disconnect(); proc.disconnect(); mute.disconnect(); }catch(e){}
         var k = key; recCleanup(); recState.rec = null; recState.key = null;
-        try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
+        timerSession(); try{ window.speechSynthesis.cancel(); }catch(e){}
         recSave(k, wavBlob(chunks, ac.sampleRate));
       } };
     }
@@ -8704,7 +8745,7 @@
             rec.onstop = function(){
               var k = key, blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/mp4' });
               recCleanup(); recState.rec = null; recState.key = null;
-              try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
+              timerSession(); try{ window.speechSynthesis.cancel(); }catch(e){}
               recSave(k, blob);
             };
             rec.start();
