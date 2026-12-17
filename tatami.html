@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-12 11:30';
+  var APP_VERSION = '2026-12-17 12:10';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8452,7 +8452,7 @@
   // Training timer: work / rest rounds, spoken in Hebrew ("התחל", "עצור"/"חילוף", counting aloud)
   // ---------------------------------------------------------------
   var TM_KEY = 'tatami-timer-cfg';
-  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true, duck:false };
+  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true, duck:false, musicOn:true, musicVol:0.8, duckVol:0.25 };
   var timerCfg = (function(){ try{ return Object.assign({}, TM_DEFAULT, JSON.parse(window.localStorage.getItem(TM_KEY) || '{}')); }catch(e){ return Object.assign({}, TM_DEFAULT); } })();
   function timerSaveCfg(){ try{ window.localStorage.setItem(TM_KEY, JSON.stringify(timerCfg)); }catch(e){} }
   var timerRun = { on:false, paused:false, t0:0, pausedAt:0, pausedTotal:0, segs:[], seg:-1, lastKey:'', iv:null, done:false, wake:null };
@@ -8482,6 +8482,8 @@
       var u = new SpeechSynthesisUtterance(text); u.lang = 'he-IL'; u.rate = Number(timerCfg.rate) || 1; u.volume = 1;
       var v = timerFindVoice(); if (v){ u.voice = v; u.lang = v.lang; }
       u.onstart = function(){ timerVoice.ok = true; timerVoice.err = ''; timerPaintVoice(); };
+      u.onend = function(){ if (timerMusic.playing){ clearTimeout(timerMusic.duckT); timerMusic.duckT = setTimeout(timerMusicRestore, 250); } };
+      timerDuck(2500);
       u.onerror = function(e){ if (e && e.error && e.error !== 'canceled' && e.error !== 'interrupted'){ timerVoice.err = e.error; timerPaintVoice(); } };
       timerRun.utt = u;                       // keep a reference (some browsers drop speech if the object is garbage-collected)
       ss.resume(); ss.speak(u);
@@ -8528,36 +8530,95 @@
     return tmDbOp('readonly', function(st){ return st.getAll(); }).then(function(all){
       return tmDbOp('readonly', function(st){ return st.getAllKeys(); }).then(function(keys){
         timerClipBlobs = {}; var jobs = [];
-        keys.forEach(function(k, i){ timerClipBlobs[k] = all[i]; jobs.push(timerDecode(k, all[i])); });
+        var mus = [];
+        keys.forEach(function(k, i){
+          if (String(k).indexOf('m:') === 0){ mus.push({ k:k, name:(all[i] && all[i].name) || 'שיר', blob:all[i].blob }); return; }
+          timerClipBlobs[k] = all[i]; jobs.push(timerDecode(k, all[i]));
+        });
+        mus.sort(function(a, b){ return a.k < b.k ? -1 : 1; }); timerMusicTracksLoad(mus);
         return Promise.all(jobs);
       });
     }).catch(function(){});
   }
-  function timerClipFor(text){ if (timerCfg.useRec === false) return null; var k = timerClipKey(text); return (k && timerClips[k]) ? k : null; }
+  function timerClipFor(text){ if (timerCfg.useRec === false) return null; var k = timerClipKey(text); return (k && (timerClips[k] || timerClipBlobs[k])) ? k : null; }
   // experimental: ask iOS to treat our sound as a short "transient" one, which may lower other apps' music instead of just mixing with it
   // 'ambient' mixes with music from another app but is muted by the silent switch and can leave Hebrew speech silent; so it is used only in music mode
   function timerSession(){
     try{ if (navigator.audioSession){ navigator.audioSession.type = (timerCfg.voice === false) ? 'ambient' : 'auto'; } }catch(e){}
   }
+  // ---- Own music with ducking: audio files picked from the phone are played inside the page through a gain node, so the volume can be lowered while the timer speaks ----
+  var timerMusic = { tracks:[], idx:0, audio:null, gain:null, urlOn:'', duckT:null, playing:false };
+  function timerMusicTracksLoad(list){ timerMusic.tracks = list; timerMusic.idx = Math.min(timerMusic.idx, Math.max(0, list.length - 1)); }
+  function timerMusicEnsure(){
+    var ac = timerAC(); if (!ac) return false;
+    if (!timerMusic.audio){
+      var a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', '');
+      var src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination);
+      a.addEventListener('ended', function(){ timerMusicNext(true); });
+      a.addEventListener('error', function(){ timerMusicNext(true); });
+      timerMusic.audio = a; timerMusic.gain = g;
+    }
+    return true;
+  }
+  function timerMusicLoadTrack(){
+    var t = timerMusic.tracks[timerMusic.idx]; if (!t) return false;
+    if (timerMusic.urlOn){ try{ URL.revokeObjectURL(timerMusic.urlOn); }catch(e){} }
+    timerMusic.urlOn = URL.createObjectURL(t.blob); timerMusic.audio.src = timerMusic.urlOn; return true;
+  }
+  function timerMusicPlay(){
+    try{
+      if (!timerMusic.tracks.length || !timerMusicEnsure()) return false;
+      var ac = timerAC(); if (ac.state === 'suspended' && ac.resume) ac.resume();
+      if (!timerMusic.audio.src && !timerMusicLoadTrack()) return false;
+      var pr = timerMusic.audio.play(); if (pr && pr.catch){ pr.catch(function(){ timerMusic.playing = false; timerMusicPaint(); }); }
+      timerMusic.playing = true; timerMusicPaint(); return true;
+    }catch(e){ return false; }
+  }
+  function timerMusicPause(){ try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusic.playing = false; timerMusicPaint(); }
+  function timerMusicNext(auto){
+    if (!timerMusic.tracks.length) return;
+    timerMusic.idx = (timerMusic.idx + 1) % timerMusic.tracks.length;
+    if (timerMusicEnsure() && timerMusicLoadTrack() && (timerMusic.playing || !auto)){ try{ timerMusic.audio.play(); timerMusic.playing = true; }catch(e){} }
+    timerMusicPaint();
+  }
+  function timerMusicSetGain(v){
+    try{ if (timerMusic.gain){ var ac = timerAC(); timerMusic.gain.gain.cancelScheduledValues(ac.currentTime); timerMusic.gain.gain.setTargetAtTime(v, ac.currentTime, 0.08); } }catch(e){}
+  }
+  function timerMusicRestore(){ timerMusicSetGain(Number(timerCfg.musicVol) || 0.8); }
+  // lower the music while something is spoken / beeped, then bring it back
   function timerDuck(ms){
     try{
-      if (true || !timerCfg.duck || !navigator.audioSession) return;   // ducking could not be made to work on iPhone: disabled
-      navigator.audioSession.type = 'transient';
-      clearTimeout(timerRun.duckT);
-      timerRun.duckT = setTimeout(function(){ try{ navigator.audioSession.type = 'ambient'; }catch(e){} }, (ms || 700) + 400);
+      if (!timerMusic.playing) return;
+      timerMusicSetGain((Number(timerCfg.musicVol) || 0.8) * (Number(timerCfg.duckVol) || 0.25));
+      clearTimeout(timerMusic.duckT);
+      timerMusic.duckT = setTimeout(timerMusicRestore, (ms || 700) + 350);
     }catch(e){}
   }
+  function timerMusicPaint(){ var n = document.getElementById('tmMusicBtn'); if (n) n.textContent = timerMusic.playing ? '⏸ השהה מוזיקה' : '▶ נגן מוזיקה'; var t = document.getElementById('tmMusicNow'); if (t){ var tr = timerMusic.tracks[timerMusic.idx]; t.textContent = tr ? ('שיר ' + (timerMusic.idx + 1) + ' מתוך ' + timerMusic.tracks.length + ': ' + tr.name) : 'לא נבחרו שירים'; } }
+  // plays a recorded clip: through WebAudio when it decoded (so it can mix with music), otherwise straight from the saved file with an <audio> element
   function timerPlayClip(key, onend){
     try{
-      var c = timerClips[key], ac = timerAC(); if (!c || !ac) return false;
-      timerDuck((c.buf.duration - c.off) * 1000);
-      if (ac.state === 'suspended' && ac.resume) ac.resume();
-      var s = ac.createBufferSource(), g = ac.createGain(); s.buffer = c.buf; g.gain.value = 1.6;
-      s.connect(g); g.connect(ac.destination);
-      if (onend) s.onended = onend;
-      try{ if (timerRun.src) timerRun.src.stop(); }catch(e){}
-      timerRun.src = s; s.start(0, c.off);
-      return true;
+      var c = timerClips[key], ac = timerAC();
+      if (c && ac){
+        timerDuck((c.buf.duration - c.off) * 1000);
+        if (ac.state !== 'running' && ac.resume) ac.resume();   // also revives a context that iOS left "interrupted" after the microphone was used
+        var s = ac.createBufferSource(), g = ac.createGain(); s.buffer = c.buf; g.gain.value = 1.6;
+        s.connect(g); g.connect(ac.destination);
+        if (onend) s.onended = onend;
+        try{ if (timerRun.src) timerRun.src.stop(); }catch(e){}
+        timerRun.src = s; s.start(0, c.off);
+        return true;
+      }
+      var rec = timerClipBlobs[key];
+      if (rec && rec.blob){
+        timerDuck(900);
+        var url = URL.createObjectURL(rec.blob), a = new Audio(url);
+        a.onended = function(){ try{ URL.revokeObjectURL(url); }catch(e){} if (onend) onend(); };
+        try{ if (timerRun.el) timerRun.el.pause(); }catch(e){}
+        timerRun.el = a; var pr = a.play(); if (pr && pr.catch){ pr.catch(function(){}); }
+        return true;
+      }
+      return false;
     }catch(e){ return false; }
   }
   function timerBeep(freq, ms){
@@ -8634,6 +8695,7 @@
     else if (ek){ timerPlayClip(ek, function(){ timerSay('סיימנו. כל הכבוד'); }); }
     else { timerSay(timerCfg.endWord + '. סיימנו. כל הכבוד'); }
     timerBeep(520, 600);
+    setTimeout(timerMusicPause, 6000);
     timerPaint(); var b = document.getElementById('tmGo'); if (b) b.textContent = '▶ התחל שוב';
   }
   function timerStart(){
@@ -8641,18 +8703,27 @@
     timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false;
     timerRun.on = true; timerRun.done = false; timerRun.seg = -1; timerRun.lastKey = '';
     timerSession();   // music mode: mix with music from another app; otherwise the normal session so speech is audible
-    try{ var ac0 = timerAC(); if (ac0 && ac0.state === 'suspended') ac0.resume(); }catch(e){}
+    try{
+      var ac0 = timerAC();
+      if (ac0){
+        if (ac0.state !== 'running') ac0.resume();
+        var sb = ac0.createBuffer(1, 1, 22050), ss = ac0.createBufferSource(); ss.buffer = sb; ss.connect(ac0.destination); ss.start(0);   // silent tap-time unlock for iOS
+      }
+      if (Object.keys(timerClipBlobs).some(function(k){ return k.indexOf('m:') !== 0 && !timerClips[k]; })){ timerLoadClips(); }
+    }catch(e){}
+    if (timerCfg.musicOn !== false && timerMusic.tracks.length && !timerMusic.playing){ timerMusicPlay(); }
     timerWake(true);
     clearInterval(timerRun.iv); timerRun.iv = setInterval(timerTick, 100); timerTick();
   }
   function timerPauseToggle(){
     if (!timerRun.on) return;
-    if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} try{ if (timerRun.src) timerRun.src.stop(); }catch(e){} }
-    else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; }
+    if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} try{ if (timerRun.src) timerRun.src.stop(); }catch(e){} timerMusicPause(); }
+    else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; if (timerCfg.musicOn !== false && timerMusic.tracks.length) timerMusicPlay(); }
   }
   function timerReset(){
     timerRun.on = false; timerRun.done = false; timerRun.paused = false; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
     try{ window.speechSynthesis.cancel(); }catch(e){}
+    timerMusicPause();
     timerPaint();
   }
   document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible' && timerRun.on && !timerRun.paused){ timerWake(true); } });
@@ -8694,7 +8765,7 @@
       TM_CLIPS.forEach(function(c){
         var has = !!timerClipBlobs[c[0]], isRec = recState.key === c[0];
         var row = el('div', { style:'display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;' }, [
-          el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? '✓ ' : '○ ') + c[1]]),
+          el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? (timerClips[c[0]] ? '✓ ' : '⚠ ') : '○ ') + c[1] + ((has && !timerClips[c[0]]) ? ' (נשמר, יושמע ישירות)' : '')]),
           el('button', { class: isRec ? 'btn-primary' : 'btn-ghost', style:'padding:6px 10px;', onclick:function(){ isRec ? recStop() : recStart(c[0]); } }, [isRec ? '⏹ עצור' : (has ? '⏺ הקלט מחדש' : '⏺ הקלט')]),
           el('label', { class:'btn-ghost', style:'padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;', title:'העלאת קובץ שמע' }, ['📁', el('input', { type:'file', accept:'audio/*', style:'display:none;', onchange:function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) recSave(c[0], f); } })]),
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ timerPlayClip(c[0]) || recSay('אי אפשר להשמיע – נסה להקליט מחדש.'); } }, ['▶']) : null,
@@ -8785,7 +8856,46 @@
     ]);
     wrap.appendChild(recDet);
     recPaint();
-    timerLoadClips().then(recPaint);
+    timerLoadClips().then(function(){ recPaint(); try{ musPaint(); }catch(e){} });
+    // Music from the phone's own files (can be ducked while the timer counts)
+    var musBox = el('div', { id:'tmMusicList' });
+    function musPaint(){
+      musBox.innerHTML = '';
+      timerMusic.tracks.forEach(function(t, i){
+        musBox.appendChild(el('div', { style:'display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);' }, [
+          el('span', { style:'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right;' }, [(i + 1) + '. ' + t.name]),
+          el('button', { class:'btn-ghost', style:'padding:4px 8px;', onclick:function(){ tmDbOp('readwrite', function(st){ return st.delete(t.k); }).then(function(){ timerMusic.tracks.splice(i, 1); if (timerMusic.idx >= timerMusic.tracks.length) timerMusic.idx = 0; timerMusic.audio && (timerMusic.audio.removeAttribute('src')); timerMusic.playing = false; musPaint(); timerMusicPaint(); }); } }, ['🗑'])
+        ]));
+      });
+      timerMusicPaint();
+    }
+    var fileIn = el('input', { type:'file', accept:'audio/*', multiple:'multiple', style:'display:none;' });
+    fileIn.addEventListener('change', function(e){
+      var fs = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
+      var base = Date.now();
+      Promise.all(fs.map(function(f, i){
+        var k = 'm:' + (base + i);
+        return tmDbOp('readwrite', function(st){ return st.put({ blob:f, name:f.name, type:f.type }, k); }).then(function(){ timerMusic.tracks.push({ k:k, name:f.name, blob:f }); });
+      })).then(function(){ timerMusic.audio && timerMusic.audio.removeAttribute('src'); musPaint(); }).catch(function(){ showToast('לא הצלחתי לשמור את השירים במכשיר.'); });
+    });
+    var slider = function(key, label, min, max){
+      var inp = el('input', { type:'range', min:String(min), max:String(max), step:'0.05', value:String(timerCfg[key]), style:'width:100%;' });
+      inp.addEventListener('input', function(e){ timerCfg[key] = Number(e.target.value); timerSaveCfg(); if (key === 'musicVol') timerMusicRestore(); });
+      return el('label', { style:'display:flex;flex-direction:column;font-size:12.5px;gap:3px;' }, [label, inp]);
+    };
+    var musCard = el('div', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
+      el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎶 מוזיקה מהמכשיר (נחלשת בזמן הספירה וחוזרת)']),
+      el('div', { class:'fhint', style:'line-height:1.6;margin-bottom:6px;' }, ['בחר קבצי שמע מהטלפון (מהקבצים, מ"תזכירי קול" או מוזיקה ששמורה אצלך). הם יתנגנו בתוך האפליקציה, ובזמן שהטיימר מדבר המוזיקה תיחלש ותחזור לבד. שירים מספוטיפיי אי אפשר לבחור כאן, כי הם מוגנים.']),
+      el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-primary', onclick:function(){ fileIn.click(); } }, ['➕ הוסף שירים']), fileIn,
+        el('button', { class:'btn-ghost', id:'tmMusicBtn', onclick:function(){ timerMusic.playing ? timerMusicPause() : timerMusicPlay(); } }, ['▶ נגן מוזיקה']),
+        el('button', { class:'btn-ghost', onclick:function(){ timerMusicNext(false); } }, ['⏭']) ]),
+      el('div', { class:'fhint', id:'tmMusicNow', style:'text-align:center;margin:4px 0;' }, ['']),
+      musBox,
+      el('div', { class:'tm-set', style:'margin-top:8px;' }, [ slider('musicVol', 'עוצמת המוזיקה', 0.1, 1), slider('duckVol', 'כמה היא נחלשת בזמן ספירה (נמוך = חלש יותר)', 0.05, 0.8),
+        el('label', { style:'display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;' }, [ (function(){ var c = el('input', Object.assign({ type:'checkbox' }, timerCfg.musicOn !== false ? { checked:'checked' } : {})); c.addEventListener('change', function(e){ timerCfg.musicOn = e.target.checked; timerSaveCfg(); }); return c; })(), 'להפעיל מוזיקה אוטומטית כשמתחילים טיימר' ]) ])
+    ]);
+    wrap.appendChild(musCard);
+    musPaint();
     // Spotify: paste a playlist/album/track link and the player sits here, so the music keeps going while the timer runs
     var spIn = el('input', { type:'text', dir:'ltr', placeholder:'הדבק כאן קישור ספוטיפיי (פלייליסט / אלבום / שיר)', value:timerCfg.spotify || '', style:'width:100%;padding:8px;' });
     spIn.addEventListener('change', function(e){ timerCfg.spotify = e.target.value.trim(); timerSaveCfg(); render(); });
@@ -8794,7 +8904,7 @@
       el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎵 מוזיקה מספוטיפיי בזמן הטיימר']),
       spIn,
       spM ? el('iframe', { src:'https://open.spotify.com/embed/' + spM[1] + '/' + spM[2] + '?utm_source=generator', width:'100%', height:'152', frameborder:'0', allow:'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', loading:'lazy', style:'border-radius:12px;margin-top:8px;border:0;' }) : null,
-      el('div', { class:'fhint', style:'margin-top:6px;line-height:1.6;' }, ['הנגן נשאר על המסך ואפשר להפעיל ממנו מוזיקה לפני שמתחילים. כדי לשמוע שירים שלמים (ולא רק 30 שניות) צריך להיות מחובר לספוטיפיי באותו דפדפן. אפשר גם להפעיל מוזיקה באפליקציית ספוטיפיי ואז לחזור לכאן; חלק מהמכשירים משתיקים או מנמיכים את המוזיקה בזמן שהטיימר מדבר, ואז הצלילים (בלי קול) הם הפתרון הטוב ביותר.'])
+      el('div', { class:'fhint', style:'margin-top:6px;line-height:1.6;' }, ['הנגן הזה של ספוטיפיי מנגן רק תצוגה מקדימה אלא אם התחברת לספוטיפיי באותו דפדפן, ואי אפשר להנמיך אותו או להשהות אותו מהטיימר. אם אתה רוצה שהמוזיקה תיחלש בזמן הספירה ותחזור, השתמש בכרטיס "מוזיקה מהמכשיר" שמעל.'])
     ].filter(Boolean)));
     app.appendChild(wrap);
     setTimeout(timerPaint, 0);
