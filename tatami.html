@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-17 13:00';
+  var APP_VERSION = '2026-12-17 13:10';
 
   // ---- New-version check: phones (especially an iPhone home-screen app) keep showing a cached copy.
   // When the app comes back to the screen, ask GitHub for the file without cache and offer a refresh if it changed.
@@ -8624,7 +8624,15 @@
   function timerMusicSetGain(v){
     try{ if (timerMusic.gain){ var ac = timerAC(); timerMusic.gain.gain.cancelScheduledValues(ac.currentTime); timerMusic.gain.gain.setTargetAtTime(v, ac.currentTime, 0.08); } }catch(e){}
   }
-  function timerMusicRestore(){ timerMusicSetGain(Number(timerCfg.musicVol) || 0.8); }
+  function timerMusicDuckedVol(){ return (Number(timerCfg.musicVol) || 0.8) * (Number(timerCfg.duckVol) || 0.25); }
+  // while a countdown is running (hold), the music stays low the whole time instead of going down and up on every number
+  function timerMusicRestore(){ timerMusicSetGain(timerMusic.hold ? timerMusicDuckedVol() : (Number(timerCfg.musicVol) || 0.8)); }
+  function timerMusicHold(on){
+    if (!!timerMusic.hold === !!on) return;
+    timerMusic.hold = !!on;
+    if (on){ clearTimeout(timerMusic.duckT); timerMusicSetGain(timerMusicDuckedVol()); }
+    else { timerDuck(1200); }   // keep it low a moment longer so the command word ("התחל"/"עצור") is heard, then bring it back
+  }
   // lower the music while something is spoken / beeped, then bring it back
   function timerDuck(ms){
     try{
@@ -8703,6 +8711,7 @@
     if (t >= total){ timerFinish(); return; }
     var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
     var sg = segs[i], rem = Math.ceil(sg.end - t);
+    timerMusicHold((sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN) || (sg.type === 'rest' && timerCfg.restCount !== 'off' && (timerCfg.restCount === 'all' || rem <= 5)) || sg.type === 'prep');
     if (i !== timerRun.seg){
       var prev = segs[timerRun.seg]; timerRun.seg = i; timerRun.lastKey = '';
       if (sg.type === 'work'){ timerSay('התחל'); timerBeep(880, 350); }
@@ -8759,10 +8768,10 @@
   function timerPauseToggle(){
     if (!timerRun.on) return;
     if (!timerRun.paused){ timerRun.paused = true; timerRun.pausedAt = performance.now(); try{ window.speechSynthesis.cancel(); }catch(e){} try{ if (timerRun.src) timerRun.src.stop(); }catch(e){} timerMusicPause(); }
-    else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; if (timerCfg.musicOn !== false && timerMusic.tracks.length) timerMusicPlay(); }
+    else { timerRun.pausedTotal += performance.now() - timerRun.pausedAt; timerRun.paused = false; timerMusic.hold = false; if (timerCfg.musicOn !== false && timerMusic.tracks.length) timerMusicPlay(); }
   }
   function timerReset(){
-    timerRun.on = false; timerRun.done = false; timerRun.paused = false; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
+    timerRun.on = false; timerRun.done = false; timerRun.paused = false; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false); timerMusic.hold = false; timerMusicRestore();
     try{ window.speechSynthesis.cancel(); }catch(e){}
     timerMusicPause();
     timerPaint();
