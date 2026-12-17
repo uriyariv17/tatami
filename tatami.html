@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-17 12:10';
+  var APP_VERSION = '2026-12-17 12:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8554,8 +8554,13 @@
     if (!timerMusic.audio){
       var a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', '');
       var src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination);
-      a.addEventListener('ended', function(){ timerMusicNext(true); });
-      a.addEventListener('error', function(){ timerMusicNext(true); });
+      a.addEventListener('ended', function(){ timerMusic.errs = 0; timerMusicNext(true); });
+      a.addEventListener('playing', function(){ timerMusic.errs = 0; });
+      a.addEventListener('error', function(){
+        timerMusic.errs = (timerMusic.errs || 0) + 1;
+        if (timerMusic.errs >= Math.max(1, timerMusic.tracks.length)){ timerMusic.playing = false; timerMusicPaint(); try{ showToast('הקובץ לא נתמך בנגן. נסה קובץ MP3 או M4A.'); }catch(e){} return; }
+        timerMusicNext(true);
+      });
       timerMusic.audio = a; timerMusic.gain = g;
     }
     return true;
@@ -8767,7 +8772,7 @@
         var row = el('div', { style:'display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;' }, [
           el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? (timerClips[c[0]] ? '✓ ' : '⚠ ') : '○ ') + c[1] + ((has && !timerClips[c[0]]) ? ' (נשמר, יושמע ישירות)' : '')]),
           el('button', { class: isRec ? 'btn-primary' : 'btn-ghost', style:'padding:6px 10px;', onclick:function(){ isRec ? recStop() : recStart(c[0]); } }, [isRec ? '⏹ עצור' : (has ? '⏺ הקלט מחדש' : '⏺ הקלט')]),
-          el('label', { class:'btn-ghost', style:'padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;', title:'העלאת קובץ שמע' }, ['📁', el('input', { type:'file', accept:'audio/*', style:'display:none;', onchange:function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) recSave(c[0], f); } })]),
+          el('label', { class:'btn-ghost', style:'padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;', title:'העלאת קובץ שמע' }, ['📁', el('input', { type:'file', style:'display:none;', onchange:function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) recSave(c[0], f); } })]),
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ timerPlayClip(c[0]) || recSay('אי אפשר להשמיע – נסה להקליט מחדש.'); } }, ['▶']) : null,
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ tmDbOp('readwrite', function(st){ return st.delete(c[0]); }).then(function(){ delete timerClips[c[0]]; delete timerClipBlobs[c[0]]; recPaint(); }); } }, ['🗑']) : null
         ].filter(Boolean));
@@ -8869,7 +8874,7 @@
       });
       timerMusicPaint();
     }
-    var fileIn = el('input', { type:'file', accept:'audio/*', multiple:'multiple', style:'display:none;' });
+    var fileIn = el('input', { type:'file', multiple:'multiple', style:'display:none;' });   // no "accept" filter: the iPhone file picker greys out files it does not recognise as audio
     fileIn.addEventListener('change', function(e){
       var fs = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
       var base = Date.now();
