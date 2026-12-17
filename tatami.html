@@ -1175,7 +1175,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-17 13:10';
+  var APP_VERSION = '2026-12-17 13:30';
 
   // ---- New-version check: phones (especially an iPhone home-screen app) keep showing a cached copy.
   // When the app comes back to the screen, ask GitHub for the file without cache and offer a refresh if it changed.
@@ -8496,6 +8496,9 @@
   function timerSay(text){
     var ck = timerClipFor(text); if (ck && timerPlayClip(ck)) return true;
     if (!timerCfg.voice) return false;
+    // music is playing and the countdown was recorded: never fall back to the phone's built-in voice for a missing word,
+    // because on iPhone it interrupts the music (and takes it out of the volume control)
+    if (timerMusic.playing && timerCfg.useRec !== false && Object.keys(timerClipBlobs).some(function(k){ return k.indexOf('m:') !== 0; })) return false;
     try{
       if (!('speechSynthesis' in window)) return false;
       var ss = window.speechSynthesis;
@@ -8513,7 +8516,7 @@
   }
   // spoken number or, when there is no Hebrew voice / voice is off, a beep
   function timerCue(text, beepHz, beepMs){
-    if (timerClipFor(text) || timerHasVoice()){ timerSay(text); } else { timerBeep(beepHz || 660, beepMs || 140); }
+    if (!((timerClipFor(text) || timerHasVoice()) && timerSay(text))){ timerBeep(beepHz || 660, beepMs || 140); }
   }
   // ---- Recorded voice (e.g. a student's voice): clips stored on this device in IndexedDB, played through WebAudio so they mix with Spotify ----
   var TM_CLIPS = [['start','התחל'],['stop','עצור'],['swap','חילוף'],['prep','התכוננו'],['done','סיימנו, כל הכבוד']];
@@ -8577,7 +8580,7 @@
       var src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination);
       a.addEventListener('ended', function(){ timerMusic.errs = 0; timerMusicNext(true); });
       a.addEventListener('playing', function(){ timerMusic.errs = 0; });
-      a.addEventListener('pause', function(){ if (timerMusic.playing) timerMusicKick(300); });   // iPhone pauses the music when it speaks — bring it back
+      a.addEventListener('pause', function(){ if (timerMusic.playing && !timerMusic.hold) timerMusicKick(300); });   // iPhone pauses the music when it speaks — bring it back
       a.addEventListener('error', function(){
         timerMusic.errs = (timerMusic.errs || 0) + 1;
         if (timerMusic.errs >= Math.max(1, timerMusic.tracks.length)){ timerMusic.playing = false; timerMusicPaint(); try{ showToast('הקובץ לא נתמך בנגן. נסה קובץ MP3 או M4A.'); }catch(e){} return; }
@@ -8604,11 +8607,11 @@
   function timerMusicPause(){ timerMusic.playing = false; try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusicPaint(); }
   // resume music that the phone paused on its own (e.g. iOS stops page audio while the built-in voice speaks)
   function timerMusicKick(ms){
-    if (timerMusic.kickT) return;
+    if (timerMusic.kickT || timerMusic.hold) return;
     timerMusic.kickT = setTimeout(function(){
       timerMusic.kickT = null;
       try{
-        if (!timerMusic.playing || !timerMusic.audio) return;
+        if (!timerMusic.playing || !timerMusic.audio || timerMusic.hold) return;
         var ss = window.speechSynthesis; if (ss && ss.speaking){ timerMusicKick(200); return; }
         var ac = timerAC(); if (ac && ac.state !== 'running' && ac.resume) ac.resume();
         if (timerMusic.audio.paused){ var p = timerMusic.audio.play(); if (p && p.catch) p.catch(function(){}); }
@@ -8627,11 +8630,13 @@
   function timerMusicDuckedVol(){ return (Number(timerCfg.musicVol) || 0.8) * (Number(timerCfg.duckVol) || 0.25); }
   // while a countdown is running (hold), the music stays low the whole time instead of going down and up on every number
   function timerMusicRestore(){ timerMusicSetGain(timerMusic.hold ? timerMusicDuckedVol() : (Number(timerCfg.musicVol) || 0.8)); }
+  // during a countdown the music is paused completely so every number is heard; it comes back by itself
+  // once the countdown is over and the voice has finished the command word
   function timerMusicHold(on){
     if (!!timerMusic.hold === !!on) return;
     timerMusic.hold = !!on;
-    if (on){ clearTimeout(timerMusic.duckT); timerMusicSetGain(timerMusicDuckedVol()); }
-    else { timerDuck(1200); }   // keep it low a moment longer so the command word ("התחל"/"עצור") is heard, then bring it back
+    if (on){ clearTimeout(timerMusic.kickT); timerMusic.kickT = null; try{ if (timerMusic.playing && timerMusic.audio) timerMusic.audio.pause(); }catch(e){} }
+    else { timerMusicRestore(); timerMusicKick(900); }
   }
   // lower the music while something is spoken / beeped, then bring it back
   function timerDuck(ms){
@@ -8706,7 +8711,7 @@
   function timerTick(){
     if (!timerRun.on || timerRun.paused) return;
     try{ if (window.speechSynthesis && window.speechSynthesis.speaking){ window.speechSynthesis.resume(); } }catch(e){}
-    try{ if (timerMusic.playing && timerMusic.audio && timerMusic.audio.paused) timerMusicKick(300); }catch(e){}
+    try{ if (timerMusic.playing && !timerMusic.hold && timerMusic.audio && timerMusic.audio.paused) timerMusicKick(300); }catch(e){}
     var t = timerElapsed(), segs = timerRun.segs, total = segs.length ? segs[segs.length - 1].end : 0;
     if (t >= total){ timerFinish(); return; }
     var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
@@ -8761,6 +8766,7 @@
       }
       if (Object.keys(timerClipBlobs).some(function(k){ return k.indexOf('m:') !== 0 && !timerClips[k]; })){ timerLoadClips(); }
     }catch(e){}
+    timerMusic.hold = false; timerMusicRestore();
     if (timerCfg.musicOn !== false && timerMusic.tracks.length && !timerMusic.playing){ timerMusicPlay(); }
     timerWake(true);
     clearInterval(timerRun.iv); timerRun.iv = setInterval(timerTick, 100); timerTick();
@@ -8934,8 +8940,8 @@
       return el('label', { style:'display:flex;flex-direction:column;font-size:12.5px;gap:3px;' }, [label, inp]);
     };
     var musCard = el('div', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
-      el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎶 מוזיקה מהמכשיר (נחלשת בזמן הספירה וחוזרת)']),
-      el('div', { class:'fhint', style:'line-height:1.6;margin-bottom:6px;' }, ['בחר קבצי שמע מהטלפון (מהקבצים, מ"תזכירי קול" או מוזיקה ששמורה אצלך). הם יתנגנו בתוך האפליקציה, ובזמן שהטיימר מדבר המוזיקה תיחלש ותחזור לבד. באייפון: הקול המובנה (Carmit) עוצר את המוזיקה לרגע בכל מילה — כדי שהיא תמשיך ברצף, הקלט את הספירה ("הקלטת הספירה בקול של תלמיד") או הפעל מצב מוזיקה. שירים מספוטיפיי אי אפשר לבחור כאן, כי הם מוגנים.']),
+      el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎶 מוזיקה מהמכשיר (נעצרת בזמן הספירה וחוזרת)']),
+      el('div', { class:'fhint', style:'line-height:1.6;margin-bottom:6px;' }, ['בחר קבצי שמע מהטלפון (מהקבצים, מ"תזכירי קול" או מוזיקה ששמורה אצלך). הם יתנגנו בתוך האפליקציה. בזמן ספירה המוזיקה נעצרת כדי שישמעו כל מספר, וחוזרת לבד כשהספירה נגמרת. שירים מספוטיפיי אי אפשר לבחור כאן, כי הם מוגנים.']),
       el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-primary', onclick:function(){ fileIn.click(); } }, ['➕ הוסף שירים']), fileIn,
         el('button', { class:'btn-ghost', id:'tmMusicBtn', onclick:function(){ timerMusic.playing ? timerMusicPause() : timerMusicPlay(); } }, ['▶ נגן מוזיקה']),
         el('button', { class:'btn-ghost', onclick:function(){ timerMusicNext(false); } }, ['⏭']) ]),
