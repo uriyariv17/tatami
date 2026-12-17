@@ -1175,7 +1175,28 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-17 12:30';
+  var APP_VERSION = '2026-12-17 13:00';
+
+  // ---- New-version check: phones (especially an iPhone home-screen app) keep showing a cached copy.
+  // When the app comes back to the screen, ask GitHub for the file without cache and offer a refresh if it changed.
+  (function(){
+    var busy = false, last = 0;
+    function check(){
+      if (busy || Date.now() - last < 60000 || document.getElementById('upd-banner')) return;
+      busy = true; last = Date.now();
+      fetch(location.pathname + '?vc=' + Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.text() : ''; }).then(function(txt){
+        var m = /var APP_VERSION = '([^']+)'/.exec(txt || ''); if (!m || m[1] <= APP_VERSION) return;
+        var b = document.createElement('div'); b.id = 'upd-banner';
+        b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#1f8f3a;color:#fff;text-align:center;padding:12px;font:600 15px system-ui,sans-serif;cursor:pointer;direction:rtl;';
+        b.textContent = '⬆ יש גרסה חדשה (' + m[1] + ') — לחץ כאן לרענון';
+        b.onclick = function(){ location.replace(location.pathname + '?v=' + encodeURIComponent(m[1])); };
+        document.body.appendChild(b);
+      }).catch(function(){}).then(function(){ busy = false; });
+    }
+    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('pageshow', check);
+    setTimeout(check, 4000); setInterval(check, 10 * 60000);
+  })();
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8482,7 +8503,7 @@
       var u = new SpeechSynthesisUtterance(text); u.lang = 'he-IL'; u.rate = Number(timerCfg.rate) || 1; u.volume = 1;
       var v = timerFindVoice(); if (v){ u.voice = v; u.lang = v.lang; }
       u.onstart = function(){ timerVoice.ok = true; timerVoice.err = ''; timerPaintVoice(); };
-      u.onend = function(){ if (timerMusic.playing){ clearTimeout(timerMusic.duckT); timerMusic.duckT = setTimeout(timerMusicRestore, 250); } };
+      u.onend = function(){ if (timerMusic.playing){ clearTimeout(timerMusic.duckT); timerMusic.duckT = setTimeout(timerMusicRestore, 250); timerMusicKick(120); } };
       timerDuck(2500);
       u.onerror = function(e){ if (e && e.error && e.error !== 'canceled' && e.error !== 'interrupted'){ timerVoice.err = e.error; timerPaintVoice(); } };
       timerRun.utt = u;                       // keep a reference (some browsers drop speech if the object is garbage-collected)
@@ -8513,7 +8534,7 @@
   }
   function timerAC(){
     var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-    if (!timerRun.ac) timerRun.ac = new AC();
+    if (!timerRun.ac){ timerRun.ac = new AC(); try{ timerRun.ac.addEventListener('statechange', function(){ if (timerRun.ac.state !== 'running' && timerMusic.playing) timerMusicKick(300); }); }catch(e){} }
     return timerRun.ac;
   }
   function timerDecode(key, rec){
@@ -8556,6 +8577,7 @@
       var src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination);
       a.addEventListener('ended', function(){ timerMusic.errs = 0; timerMusicNext(true); });
       a.addEventListener('playing', function(){ timerMusic.errs = 0; });
+      a.addEventListener('pause', function(){ if (timerMusic.playing) timerMusicKick(300); });   // iPhone pauses the music when it speaks — bring it back
       a.addEventListener('error', function(){
         timerMusic.errs = (timerMusic.errs || 0) + 1;
         if (timerMusic.errs >= Math.max(1, timerMusic.tracks.length)){ timerMusic.playing = false; timerMusicPaint(); try{ showToast('הקובץ לא נתמך בנגן. נסה קובץ MP3 או M4A.'); }catch(e){} return; }
@@ -8579,7 +8601,20 @@
       timerMusic.playing = true; timerMusicPaint(); return true;
     }catch(e){ return false; }
   }
-  function timerMusicPause(){ try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusic.playing = false; timerMusicPaint(); }
+  function timerMusicPause(){ timerMusic.playing = false; try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusicPaint(); }
+  // resume music that the phone paused on its own (e.g. iOS stops page audio while the built-in voice speaks)
+  function timerMusicKick(ms){
+    if (timerMusic.kickT) return;
+    timerMusic.kickT = setTimeout(function(){
+      timerMusic.kickT = null;
+      try{
+        if (!timerMusic.playing || !timerMusic.audio) return;
+        var ss = window.speechSynthesis; if (ss && ss.speaking){ timerMusicKick(200); return; }
+        var ac = timerAC(); if (ac && ac.state !== 'running' && ac.resume) ac.resume();
+        if (timerMusic.audio.paused){ var p = timerMusic.audio.play(); if (p && p.catch) p.catch(function(){}); }
+      }catch(e){}
+    }, ms || 300);
+  }
   function timerMusicNext(auto){
     if (!timerMusic.tracks.length) return;
     timerMusic.idx = (timerMusic.idx + 1) % timerMusic.tracks.length;
@@ -8663,6 +8698,7 @@
   function timerTick(){
     if (!timerRun.on || timerRun.paused) return;
     try{ if (window.speechSynthesis && window.speechSynthesis.speaking){ window.speechSynthesis.resume(); } }catch(e){}
+    try{ if (timerMusic.playing && timerMusic.audio && timerMusic.audio.paused) timerMusicKick(300); }catch(e){}
     var t = timerElapsed(), segs = timerRun.segs, total = segs.length ? segs[segs.length - 1].end : 0;
     if (t >= total){ timerFinish(); return; }
     var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
@@ -8890,7 +8926,7 @@
     };
     var musCard = el('div', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
       el('div', { style:'font-weight:700;margin-bottom:6px;' }, ['🎶 מוזיקה מהמכשיר (נחלשת בזמן הספירה וחוזרת)']),
-      el('div', { class:'fhint', style:'line-height:1.6;margin-bottom:6px;' }, ['בחר קבצי שמע מהטלפון (מהקבצים, מ"תזכירי קול" או מוזיקה ששמורה אצלך). הם יתנגנו בתוך האפליקציה, ובזמן שהטיימר מדבר המוזיקה תיחלש ותחזור לבד. שירים מספוטיפיי אי אפשר לבחור כאן, כי הם מוגנים.']),
+      el('div', { class:'fhint', style:'line-height:1.6;margin-bottom:6px;' }, ['בחר קבצי שמע מהטלפון (מהקבצים, מ"תזכירי קול" או מוזיקה ששמורה אצלך). הם יתנגנו בתוך האפליקציה, ובזמן שהטיימר מדבר המוזיקה תיחלש ותחזור לבד. באייפון: הקול המובנה (Carmit) עוצר את המוזיקה לרגע בכל מילה — כדי שהיא תמשיך ברצף, הקלט את הספירה ("הקלטת הספירה בקול של תלמיד") או הפעל מצב מוזיקה. שירים מספוטיפיי אי אפשר לבחור כאן, כי הם מוגנים.']),
       el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-primary', onclick:function(){ fileIn.click(); } }, ['➕ הוסף שירים']), fileIn,
         el('button', { class:'btn-ghost', id:'tmMusicBtn', onclick:function(){ timerMusic.playing ? timerMusicPause() : timerMusicPlay(); } }, ['▶ נגן מוזיקה']),
         el('button', { class:'btn-ghost', onclick:function(){ timerMusicNext(false); } }, ['⏭']) ]),
