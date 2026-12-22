@@ -609,6 +609,13 @@
   .hub-chip{ background:#f3f1ec; border:1px solid var(--line); border-radius:14px; padding:4px 11px; font:inherit; font-size:13px; cursor:pointer; }
   .hub-chip.shirt{ background:#fff; border-color:#e7b3b3; }
   .hub-chip.unpaid{ background:#fff; border-color:#e8d08a; }
+  .hub-day{ margin-top:12px; }
+  .hub-day-h{ font-size:13.5px; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+  .hub-day-h span{ color:var(--muted); }
+  .hub-gcard{ background:#faf9f6; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:8px; }
+  .hub-gcard-h{ width:100%; display:flex; align-items:center; gap:8px; background:none; border:0; padding:0 0 4px; font:inherit; text-align:right; cursor:pointer; }
+  .hub-gline{ display:flex; align-items:flex-start; gap:8px; padding:5px 0; border-top:1px dashed var(--line); }
+  .hub-gl-l{ flex:0 0 78px; font-size:12.5px; font-weight:700; color:var(--muted); padding-top:5px; }
   .hub-link{ background:none; border:0; color:var(--accent); font:inherit; font-size:12.5px; padding:6px 2px 0; cursor:pointer; }
   .hub-fu-row{ display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #d6e3f3; }
   .hub-fu-name{ background:none; border:0; font:inherit; font-size:14px; font-weight:700; text-align:right; cursor:pointer; padding:0; }
@@ -1214,7 +1221,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-19 22:10';
+  var APP_VERSION = '2026-12-22 19:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -2137,8 +2144,7 @@
     Object.keys(attGroups).forEach(function(k){
       var parts = k.split('|'), g = gName(parts[0]), d = shortDate(parts[1]), a = attGroups[k];
       function who(list){ return list.length <= 3 ? list.join(', ') : (list.length+' תלמידים'); }
-      if (a.added.length){ add('att', '✅ נוכחות '+g+' ('+d+'): סומנו '+who(a.added)); }
-      if (a.removed.length){ add('att', '↩ נוכחות '+g+' ('+d+'): בוטל סימון ל'+who(a.removed)); }
+      // attendance marking is intentionally not logged in the updates panel (too noisy)
     });
 
     // ---- techniques ----
@@ -2256,9 +2262,10 @@
     activityBaseline = serializeState();
   }
   function isToday(ms){ return new Date(ms).toDateString() === new Date().toDateString(); }
+  function isAttLog(e){ return /^(✅|↩) (נוכחות|עודכנה נוכחות)/.test(e && e.t || ''); }
   function newActivityCount(){
     var seen = getActivitySeenAt(), dev = getDeviceId();
-    return (state.activityLog||[]).filter(function(e){ return e.d !== dev && e.at > seen && isToday(e.at); }).length;
+    return (state.activityLog||[]).filter(function(e){ return e.d !== dev && e.at > seen && isToday(e.at) && !isAttLog(e); }).length;
   }
 
   // ---------------------------------------------------------------
@@ -2738,6 +2745,10 @@
   // Equipment to bring (a size is written and the dot is still red). A new session can't be marked until this is handled.
   function equipItemsFor(groupId){
     return state.students.filter(function(s){ return s.groupId === groupId && !s.trashed && !s.archived && s.status !== 'out' && s.shirtSize && !s.shirtReceived; });
+  }
+  // Students on a trial lesson in this group: when a session is added we ask the teacher to make sure each one is marked present.
+  function trialStudentsFor(groupId){
+    return state.students.filter(function(s){ return s.groupId === groupId && !s.trashed && !s.archived && s.status === 'trial'; });
   }
   function addSession(groupId, dateISO){
     var g = state.groups.find(function(x){return x.id===groupId;});
@@ -3408,7 +3419,7 @@
 
     if (state.showActivityHub){
       var seen = getActivitySeenAt(), dev = getDeviceId();
-      var all = (state.activityLog||[]).slice().sort(function(a,b){ return b.at - a.at; });
+      var all = (state.activityLog||[]).filter(function(e){ return !isAttLog(e); }).sort(function(a,b){ return b.at - a.at; });
       var shown = state.activityShowWeek ? all : all.filter(function(e){ return isToday(e.at); });
       var panel = el('div',{class:'activity-panel'});
       panel.appendChild(el('div',{class:'activity-panel-head'},[
@@ -3799,6 +3810,7 @@
   // ---- Today / tomorrow hub: what is still open for the days' groups, and who to contact ----
   function hubLocalISO(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function hubUnpaid(s, idx){ var st = (s.monthlyPayments || [])[idx]; return s.status === 'joined' && st !== 'paid'; }
+  function hubIsCollapsed(){ return state.hubCollapsed === undefined ? true : !!state.hubCollapsed; }   // closed until the teacher opens it
   function renderTodayHub(){
     var now = new Date(), tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     var idx = currentAcademicMonthIdx(), monthLabel = (ACADEMIC_MONTHS[idx] || {}).label || '';
@@ -3818,7 +3830,7 @@
     var box = el('div', { class:'hub-box' });
     box.appendChild(el('div', { class:'hub-head' }, [
       el('h3', {}, ['📋 היום והמחר']),
-      el('button', { class:'btn-ghost hub-toggle', onclick:function(){ state.hubCollapsed = !state.hubCollapsed; render(); } }, [state.hubCollapsed ? 'הצג ▾' : 'הסתר ▴'])
+      el('button', { class:'btn-ghost hub-toggle', onclick:function(){ state.hubCollapsed = !hubIsCollapsed(); render(); } }, [hubIsCollapsed() ? 'הצג פירוט ▾' : 'הסתר ▴'])
     ]));
     var tile = function(icon, n, label, onclick){ return el('button', { class:'hub-tile' + (n ? ' has' : ' zero'), onclick:onclick }, [ el('span', { class:'hub-n' }, [String(n)]), el('span', { class:'hub-tl' }, [icon + ' ' + label]) ]); };
     box.appendChild(el('div', { class:'hub-tiles' }, [
@@ -3826,59 +3838,41 @@
       tile('💳', unpaidN, 'לא שילמו ' + monthLabel, function(){ state.section = 'payments'; render(); }),
       tile('📞', waiting.length, 'לפנות אליהם', function(){ state.view = 'followup'; state.section = 'students'; render(); })
     ]));
-    if (state.hubCollapsed) return box;
+    if (hubIsCollapsed()) return box;
 
     var sizeOrder = ['XXS','XS','S','M','L','XL','XXL'];
     var sizeKey = function(z){ var n = parseFloat(z); if (!isNaN(n)) return n; var i = sizeOrder.indexOf(String(z).toUpperCase()); return 1000 + (i < 0 ? 99 : i); };
     var openGroup = function(g){ state.view = null; state.section = 'students'; state.selectedGroupId = g.id; render(); window.scrollTo(0, 0); };
     var chipBtn = function(s, text, cls){ return el('button', { class:'hub-chip ' + cls, onclick:function(){ openModal({ type:'editStudent', studentId:s.id }); } }, [text]); };
-    // every block has the same shape: a coloured card with a title and a count, then day -> group -> names
     var block = function(cls, title, n){ var b = el('div', { class:'hub-block ' + cls }); b.appendChild(el('div', { class:'hub-b-title' }, [ el('span', {}, [title]), el('span', { class:'hub-b-n' }, [n ? String(n) : '✓']) ])); return b; };
-    var perDay = function(b, pick, render1, emptyText){
-      var any = false;
-      rowsByDay.forEach(function(r){
-        var gs = r.groups.filter(function(x){ return pick(x).length; });
-        if (!gs.length) return;
-        any = true;
-        b.appendChild(el('div', { class:'hub-b-day' }, [ el('b', {}, [r.day.label]), el('span', {}, [' · ' + r.wd]) ]));
-        gs.forEach(function(x){ b.appendChild(el('div', { class:'hub-b-group' }, [ el('div', { class:'hub-b-gn' }, ['קבוצה: ' + x.g.name]), el('div', { class:'hub-chips' }, pick(x).map(render1)) ])); });
-      });
-      if (!any) b.appendChild(el('div', { class:'hub-ok' }, [emptyText]));
-    };
 
-    // 1. the sessions of the two days
-    var sched = block('sched', '🗓 האימונים', 0);
-    sched.firstChild.removeChild(sched.firstChild.lastChild);
-    rowsByDay.forEach(function(r){
-      sched.appendChild(el('div', { class:'hub-b-day' }, [ el('b', {}, [r.day.label]), el('span', {}, [' · ' + r.wd + ' ' + r.day.d.getDate() + '.' + (r.day.d.getMonth() + 1)]) ]));
-      if (!r.groups.length){ sched.appendChild(el('div', { class:'hub-none' }, ['אין אימונים'])); return; }
-      r.groups.forEach(function(x){
-        var opened = (x.g.sessions || []).indexOf(hubLocalISO(r.day.d)) >= 0;
-        sched.appendChild(el('button', { class:'hub-sess', onclick:function(){ openGroup(x.g); } }, [ el('span', { class:'hub-gn' }, [x.g.name]), el('span', { class:'hub-st ' + (opened ? 'on' : '') }, [opened ? '✓ נפתח' : 'טרם נפתח']) ]));
-      });
-    });
-    box.appendChild(sched);
-
-    // 2. shirts
-    var sh = block('shirt', '👕 חולצות להביא', shirtN);
+    // 1. per day, one compact card per group: what is open for that class, nothing else
     var packed = {};
     rowsByDay.forEach(function(r){ r.groups.forEach(function(x){ x.shirts.forEach(function(s){ packed[s.shirtSize] = (packed[s.shirtSize] || 0) + 1; }); }); });
     var sizes = Object.keys(packed).sort(function(a, b){ return sizeKey(a) - sizeKey(b); });
-    if (sizes.length){ sh.appendChild(el('div', { class:'hub-sh-pack' }, [el('span', {}, ['לארוז: '])].concat(sizes.map(function(z){ return el('span', { class:'hub-sz', dir:'ltr' }, [z + ' ×' + packed[z]]); })))); }
-    perDay(sh, function(x){ return x.shirts.slice().sort(function(a, b){ return sizeKey(a.shirtSize) - sizeKey(b.shirtSize); }); }, function(s){ return chipBtn(s, s.name + ' · ' + s.shirtSize, 'shirt'); }, '✓ אין חולצות להביא');
-    box.appendChild(sh);
-
-    // 3. unpaid
-    var un = block('unpaid', '💳 לא שילמו ' + monthLabel, unpaidN);
-    perDay(un, function(x){ return x.unpaid; }, function(s){ return chipBtn(s, s.name, 'unpaid'); }, '✓ כולם שילמו');
-    un.appendChild(el('button', { class:'hub-link', onclick:function(){ state.section = 'payments'; render(); } }, ['לניהול תשלומים ←']));
-    box.appendChild(un);
+    if (sizes.length){ box.appendChild(el('div', { class:'hub-sh-pack' }, [el('span', {}, ['👕 לארוז: '])].concat(sizes.map(function(z){ return el('span', { class:'hub-sz', dir:'ltr' }, [z + ' ×' + packed[z]]); })))); }
+    rowsByDay.forEach(function(r){
+      var dayBox = el('div', { class:'hub-day' });
+      dayBox.appendChild(el('div', { class:'hub-day-h' }, [ el('b', {}, [r.day.label]), el('span', {}, [' · ' + r.wd + ' ' + r.day.d.getDate() + '.' + (r.day.d.getMonth() + 1)]) ]));
+      if (!r.groups.length){ dayBox.appendChild(el('div', { class:'hub-none' }, ['אין אימונים'])); }
+      r.groups.forEach(function(x){
+        var opened = (x.g.sessions || []).indexOf(hubLocalISO(r.day.d)) >= 0;
+        var card = el('div', { class:'hub-gcard' });
+        card.appendChild(el('button', { class:'hub-gcard-h', onclick:function(){ openGroup(x.g); } }, [ el('span', { class:'hub-gn' }, [x.g.name]), el('span', { class:'hub-st ' + (opened ? 'on' : '') }, [opened ? '✓ נפתח מפגש' : 'מפגש טרם נפתח']) ]));
+        if (x.shirts.length){ card.appendChild(el('div', { class:'hub-gline' }, [ el('span', { class:'hub-gl-l' }, ['👕 חולצות']), el('div', { class:'hub-chips' }, x.shirts.slice().sort(function(a, b){ return sizeKey(a.shirtSize) - sizeKey(b.shirtSize); }).map(function(st){ return chipBtn(st, st.name + ' · ' + st.shirtSize, 'shirt'); })) ])); }
+        if (x.unpaid.length){ card.appendChild(el('div', { class:'hub-gline' }, [ el('span', { class:'hub-gl-l' }, ['💳 לא שילמו']), el('div', { class:'hub-chips' }, x.unpaid.map(function(st){ return chipBtn(st, st.name, 'unpaid'); })) ])); }
+        if (!x.shirts.length && !x.unpaid.length){ card.appendChild(el('div', { class:'hub-ok' }, ['✓ הכול מסודר'])); }
+        dayBox.appendChild(card);
+      });
+      box.appendChild(dayBox);
+    });
+    if (unpaidN){ box.appendChild(el('button', { class:'hub-link', onclick:function(){ state.section = 'payments'; render(); } }, ['לניהול תשלומים ←'])); }
 
     // 4. to contact: longest waiting first
     var fu = block('fu', '📞 לפנות אליהם', waiting.length);
     waiting.sort(function(a, b){ var da = daysSinceISO(followSince(a)), db = daysSinceISO(followSince(b)); if (da === null && db === null) return 0; if (da === null) return 1; if (db === null) return -1; return db - da; });
     if (!waiting.length){ fu.appendChild(el('div', { class:'hub-ok' }, ['✓ אין כרגע מי שדורש פנייה'])); }
-    waiting.slice(0, 5).forEach(function(s){
+    waiting.slice(0, 3).forEach(function(s){
       var wa = waLinkFor(s.phone), dd = daysSinceISO(followSince(s));
       var tag = FOLLOW_FILTERS.filter(function(f){ return f.test(s); }).map(function(f){ return f.tag; })[0] || '';
       var g = state.groups.find(function(x){ return x.id === s.groupId; });
@@ -3887,7 +3881,7 @@
         wa ? el('a', { href:wa, target:'_blank', rel:'noopener', class:'hub-wa-btn' }, ['💬 וואטסאפ']) : el('span', { class:'hub-nophone' }, ['אין טלפון'])
       ]));
     });
-    if (waiting.length > 5){ fu.appendChild(el('button', { class:'hub-link', onclick:function(){ state.view = 'followup'; state.section = 'students'; render(); } }, ['עוד ' + (waiting.length - 5) + ' ←'])); }
+    if (waiting.length > 3){ fu.appendChild(el('button', { class:'hub-link', onclick:function(){ state.view = 'followup'; state.section = 'students'; render(); } }, ['עוד ' + (waiting.length - 3) + ' ←'])); }
     box.appendChild(fu);
     return box;
   }
@@ -10011,7 +10005,28 @@
         list,
         el('div', { class:'modal-actions' }, [
           el('button', { class:'btn-ghost', onclick:function(){ eRows.forEach(function(s){ s.shirtReceived = true; m.res[s.id] = 'given'; }); scheduleSave(); render(); } }, ['הכל סופק']),
-          el('button', Object.assign({ class:'btn-primary', onclick:function(){ if (eGrp){ eGrp.equipPending = (eGrp.equipPending || []).filter(function(d){ return d !== m.date; }); } scheduleSave(); closeModal(); } }, allDone ? {} : { disabled:'disabled' }), [allDone ? 'המשך לסימון נוכחות' : 'סמן את כל הילדים כדי להמשיך'])
+          el('button', Object.assign({ class:'btn-primary', onclick:function(){ if (eGrp){ eGrp.equipPending = (eGrp.equipPending || []).filter(function(d){ return d !== m.date; }); } scheduleSave(); closeModal(); if (m.next){ openModal(m.next); } } }, allDone ? {} : { disabled:'disabled' }), [allDone ? 'המשך לסימון נוכחות' : 'סמן את כל הילדים כדי להמשיך'])
+        ])
+      ]);
+    }
+
+    else if (m.type === 'trialCheck'){
+      var tGrp = state.groups.find(function(x){ return x.id === m.groupId; });
+      var tRows = trialStudentsFor(m.groupId);
+      var tList = el('div', { style:'display:flex;flex-direction:column;gap:8px;margin:10px 0;' }, tRows.map(function(s){
+        var here = (s.attendance || []).indexOf(m.date) !== -1;
+        return el('div', { style:'display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:' + (here ? '#e6f4e8' : '#fff7e0') + ';' }, [
+          el('div', {}, [ el('b', {}, [s.name]), el('span', { style:'margin-inline-start:8px;color:var(--muted);' }, [here ? 'סומן נוכח' : 'עדיין לא סומן נוכח']) ]),
+          el('button', { class: here ? 'btn-primary' : 'btn-ghost', onclick:function(){ toggleAttendance(s.id, m.date); render(); } }, [here ? '✓ נוכח' : 'סמן נוכח'])
+        ]);
+      }));
+      var tPending = tRows.filter(function(s){ return (s.attendance || []).indexOf(m.date) === -1; }).length;
+      content = el('div', { class:'modal' }, [
+        el('h2', {}, ['שיעור ניסיון – ' + (tGrp ? tGrp.name : '') + ' · ' + shortDate(m.date)]),
+        el('div', { style:'font-size:13px;color:var(--muted);line-height:1.6;' }, ['בקבוצה הזו יש מתאמנים בשיעור ניסיון. אם הם הגיעו למפגש, סמן אותם כנוכחים כדי שההגעה תירשם.']),
+        tList,
+        el('div', { class:'modal-actions' }, [
+          el('button', { class:'btn-primary', onclick:closeModal }, [tPending ? 'סגירה (' + tPending + ' עדיין לא סומנו)' : 'סיום'])
         ])
       ]);
     }
@@ -10026,7 +10041,9 @@
           el('button',{class:'btn-primary', onclick:function(){
             var added = dateInput.value ? addSession(m.groupId, dateInput.value) : false;
             var gx = state.groups.find(function(x){ return x.id === m.groupId; });
-            if (added && gx && (gx.equipPending || []).indexOf(dateInput.value) !== -1){ openModal({ type:'equipCheck', groupId:m.groupId, date:dateInput.value, locked:true }); }
+            var trialNext = (added && trialStudentsFor(m.groupId).length) ? { type:'trialCheck', groupId:m.groupId, date:dateInput.value } : null;
+            if (added && gx && (gx.equipPending || []).indexOf(dateInput.value) !== -1){ openModal({ type:'equipCheck', groupId:m.groupId, date:dateInput.value, locked:true, next:trialNext }); }
+            else if (trialNext){ closeModal(); openModal(trialNext); }
             else { closeModal(); }
           }},['הוספה'])
         ])
