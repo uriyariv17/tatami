@@ -619,6 +619,7 @@
   .hub-link{ background:none; border:0; color:var(--accent); font:inherit; font-size:12.5px; padding:6px 2px 0; cursor:pointer; }
   .hub-fu-row{ display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #d6e3f3; }
   .hub-fu-name{ background:none; border:0; font:inherit; font-size:14px; font-weight:700; text-align:right; cursor:pointer; padding:0; }
+  .unassigned-section .phone-cell, .unassigned-section .name-cell{ user-select:text; -webkit-user-select:text; cursor:text; }
   .section-nav{ position:relative; }
   .activity-hub-wrap{ display:flex; align-items:stretch; }
   .activity-badge{ background:var(--accent); color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-inline-start:6px; font-weight:700; }
@@ -1221,7 +1222,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-23 13:10';
+  var APP_VERSION = '2026-12-23 20:05';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -2150,7 +2151,7 @@
       var bs = b.sessions || [], cs = c.sessions || [];
       var newS = cs.filter(function(d){ return bs.indexOf(d) === -1; });
       var goneS = bs.filter(function(d){ return cs.indexOf(d) === -1; });
-      if (newS.length){ add('session', '📅 נוסף מפגש ל'+c.name+': '+newS.map(shortDate).join(', ')); }
+      // new meetings are intentionally not logged in the updates panel
       if (goneS.length){ add('session', '📅 נמחק מפגש מ'+c.name+': '+goneS.map(shortDate).join(', ')); }
     });
     Object.keys(bG).forEach(function(id){ if (!cG[id]){ add('gDel', '🗑 נמחקה קבוצה: '+bG[id].name); } });
@@ -2323,7 +2324,7 @@
     activityBaseline = serializeState();
   }
   function isToday(ms){ return new Date(ms).toDateString() === new Date().toDateString(); }
-  function isAttLog(e){ return /^(✅|↩) (נוכחות|עודכנה נוכחות)/.test(e && e.t || ''); }
+  function isAttLog(e){ return /^(✅|↩) (נוכחות|עודכנה נוכחות)|^📅 נוסף מפגש/.test(e && e.t || ''); }
   function newActivityCount(){
     var seen = getActivitySeenAt(), dev = getDeviceId();
     return (state.activityLog||[]).filter(function(e){ return e.d !== dev && e.at > seen && isToday(e.at) && !isAttLog(e); }).length;
@@ -3971,7 +3972,7 @@
     }
 
     var thead = el('thead',{},[ el('tr',{},[
-      el('th',{class:'col-narrow'},['']), el('th',{},['שם']), el('th',{},['טלפון']), el('th',{class:'col-narrow'},['סטטוס']), el('th',{},['הערה']), el('th',{},['שיוך לקבוצה']), el('th',{class:'col-narrow'},['']) 
+      el('th',{class:'col-narrow'},['']), el('th',{},['שם']), el('th',{},['טלפון']), el('th',{},['שכבת גיל']), el('th',{class:'col-narrow'},['סטטוס']), el('th',{},['הערה']), el('th',{},['שיוך לקבוצה']), el('th',{class:'col-narrow'},['']) 
     ])]);
     var tbody = el('tbody',{});
     unassigned.forEach(function(s){
@@ -3989,14 +3990,15 @@
         if (assignSelect.value){ updateStudent(s.id, {groupId: assignSelect.value}); showToast('"'+s.name+'" שויך לקבוצה.'); }
       }},['שיוך']);
 
+      // the row is draggable only while the handle is held, so text in the row (name, phone) can be selected and copied with the mouse
       var row = el('tr',{
-        draggable:'true',
         ondragstart:function(e){ onRowDragStart(e, s.id); },
-        ondragend: onRowDragEnd
+        ondragend:function(e){ row.removeAttribute('draggable'); onRowDragEnd(e); }
       },[
-        el('td',{class:'drag-cell', title:'גרירה לקבוצה בלוח למטה'},['⠿']),
+        el('td',{class:'drag-cell', title:'גרירה לקבוצה בלוח למטה', onmousedown:function(){ row.setAttribute('draggable','true'); }, onmouseup:function(){ row.removeAttribute('draggable'); }},['⠿']),
         el('td',{class:'name-cell'+(s.isFemale?' name-female':'')},[s.name]),
-        el('td',{class:'phone-cell'},[s.phone || '—']),
+        el('td',{class:'phone-cell', title:'לחיצה כפולה לסימון כל המספר', ondblclick:function(e){ var r = document.createRange(); r.selectNodeContents(e.currentTarget); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }},[s.phone || '—']),
+        el('td',{},[leadAgeSelect(s)]),
         el('td',{},[statusSel]),
         el('td',{},[ editableInput(s, 'note', 'הערה…', 'inline-input-wide') ]),
         el('td',{},[ el('div',{style:'display:flex;gap:6px;align-items:center;'},[assignSelect, assignBtn]) ]),
