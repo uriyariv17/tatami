@@ -1221,7 +1221,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-22 19:00';
+  var APP_VERSION = '2026-12-23 13:10';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1558,7 +1558,7 @@
       if (raw){ saveSnapshot(raw, 'refresh'); }
       if (showFeedback){ showToast('הנתונים עודכנו.'); }
       render();
-      if (attBack){ showToast('שוחזרו ' + attBack + ' סימוני נוכחות שלא הספיקו להישמר.'); scheduleSave(true); }
+      if (attBack){ showToast('שוחזרו ' + attBack + ' שינויים בנוכחות או במפגשים שלא הספיקו להישמר.'); scheduleSave(true); }
       if (merged && (healNeeded || state.hasUnsavedChanges)){ scheduleSave(true); } // push the combined result back
     }catch(e){
       if (showFeedback){ showToast('הרענון נכשל — בדוק חיבור לאינטרנט.'); }
@@ -1583,6 +1583,7 @@
     // push pending edits out the moment the page is hidden or closed (a phone may freeze it right after)
     var flushNow = function(){
       if (state.readOnly || !state.loaded || !state.hasUnsavedChanges || state.saveBlocked) return;
+      dirtyWrite();
       if (saveDebounceTimer){ clearTimeout(saveDebounceTimer); saveDebounceTimer = null; pendingSaveSince = null; }
       if (!savingInFlight){ saveData(); }
     };
@@ -1695,8 +1696,7 @@
     attJournalWrite(keep);
   }
   function attJournalReapply(){
-    var a = attJournalRead(), changed = 0; if (!a.length) return 0;
-    var keep = [];
+    var a = attJournalRead(), changed = 0, keep = [];
     a.forEach(function(x){
       if (Date.now() - x.t > 14*86400000) return;
       var s = state.students.find(function(z){ return z.id === x.s; });
@@ -1707,12 +1707,13 @@
       else if (!x.on && i !== -1){ s.attendance.splice(i, 1); changed++; }
       keep.push(x);
     });
-    attJournalWrite(keep);
+    if (a.length){ attJournalWrite(keep); }
+    changed += healMissingSessions();      // a mark that came back must also have its meeting column
     return changed;
   }
   function attRecover(){
     var n = attJournalReapply();
-    if (n){ showToast('שוחזרו ' + n + ' סימוני נוכחות שלא הספיקו להישמר.'); scheduleSave(true); }
+    if (n){ showToast('שוחזרו ' + n + ' שינויים בנוכחות או במפגשים שלא הספיקו להישמר.'); scheduleSave(true); }
     return n;
   }
   window.addEventListener('beforeunload', function(e){
@@ -1784,6 +1785,18 @@
         state.techCategories.forEach(function(c){
           if (!c.subject){ c.subject = 'היאבקות'; fixedAny = true; }
         });
+        // One-time: the "finishing points" category (the goals everything else trains toward). Created once per device; deleting it later is respected.
+        try{
+          var seedKey = 'tatami-seed-finish-points';
+          if (state.storageOk && !loadCorrupt && window.localStorage && !window.localStorage.getItem(seedKey)){
+            var hasFinish = state.techCategories.some(function(c){ return c.id === 'tc_finish_points' || c.name === 'נקודות סיום קרב'; });
+            var wasDeleted = (state.tombstones || []).some(function(t){ return t.id === 'tc_finish_points'; });
+            if (!hasFinish && !wasDeleted){ state.techCategories.unshift({ id:'tc_finish_points', name:'נקודות סיום קרב', subject:'נקודות סיום קרב' }); fixedAny = true; }
+            window.localStorage.setItem(seedKey, '1');
+          }
+        }catch(eSeed){}
+        var dirtyBack = (USE_SHEETS_BACKEND && state.storageOk && !loadCorrupt) ? dirtyRecover(rawValue) : 0;
+        if (dirtyBack){ fixedAny = true; setTimeout(function(){ showToast('שוחזרו שינויים שלא הספיקו להישמר בפעם הקודמת.'); }, 600); }
         if (fixedAny){ saveData(); }
         setTimeout(attRecover, 300);
       }
@@ -1816,6 +1829,54 @@
   }
 
   var LOCAL_BACKUP_KEY = 'martial-arts-crm-local-backup';
+
+  // ---- unsaved-changes snapshot ----
+  // Every change is copied to this device the moment it is made, together with the sheet content it was based on.
+  // It is deleted only when a save is CONFIRMED on the sheet. If the app is closed/frozen/offline before that,
+  // the next start merges the snapshot back in, so nothing marked (attendance, sessions, anything) can vanish.
+  var DIRTY_KEY = 'tatami-dirty-v1';
+  function dirtyWrite(){
+    try{
+      if (!window.localStorage || state.readOnly || !state.loaded || state.saveBlocked) return;
+      if (lastKnownServerContent === null) return;
+      window.localStorage.setItem(DIRTY_KEY, JSON.stringify({ base: lastKnownServerContent, payload: JSON.stringify(livePayload()), at: Date.now() }));
+    }catch(e){ /* storage full or blocked: the other safety nets still apply */ }
+  }
+  function dirtyClear(){ try{ if (window.localStorage){ window.localStorage.removeItem(DIRTY_KEY); } }catch(e){} }
+  // returns how many records were brought back
+  function dirtyRecover(serverRaw){
+    var d = null;
+    try{ d = JSON.parse(window.localStorage.getItem(DIRTY_KEY) || 'null'); }catch(e){ d = null; }
+    if (!d || !d.payload || !d.at || Date.now() - d.at > 21*86400000) return 0;
+    try{
+      var localP = JSON.parse(d.payload);
+      var serverP = JSON.parse(serverRaw || '{}');
+      var merged = mergePayloads(d.base, localP, serverRaw || '{}');
+      var diff = 0;
+      SYNC_ARRAYS.forEach(function(n){
+        var sm = idMapOf(serverP[n]);
+        (merged[n] || []).forEach(function(x){ var o = sm[x.id]; if (!o || stripM(o) !== stripM(x)){ diff++; } });
+      });
+      if (!diff){ dirtyClear(); return 0; }
+      applyPayloadToState(merged);
+      return diff;
+    }catch(e){ console.error('dirty recover failed', e); return 0; }
+  }
+  // An attendance mark proves that the meeting happened. If the meeting itself (the column) is missing, put it back.
+  // Only recent dates, and only when no group at all has that date, so a student who changed groups never creates a false column.
+  function healMissingSessions(){
+    var healed = 0, cutoff = hubLocalISO(new Date(Date.now() - 21*86400000)), today = hubLocalISO(new Date());
+    var anyHas = {}; state.groups.forEach(function(g){ (g.sessions || []).forEach(function(d){ anyHas[d] = 1; }); });
+    state.students.forEach(function(st){
+      if (st.trashed || st.archived || !st.groupId) return;
+      var g = state.groups.find(function(x){ return x.id === st.groupId; }); if (!g) return;
+      (st.attendance || []).forEach(function(d){
+        if (d < cutoff || d > today || anyHas[d]) return;
+        g.sessions = g.sessions || []; g.sessions.push(d); g.sessions.sort(); anyHas[d] = 1; healed++;
+      });
+    });
+    return healed;
+  }
   // ---------------------------------------------------------------
   // Merging two versions of the data (ours and what's on the sheet)
   //  - a record that merely MISSES on one side is never treated as deleted
@@ -2411,6 +2472,7 @@
     if (skipUndoPoint !== true){ recordUndoPoint(); }
     state.hasUnsavedChanges = true;
     state.isSaving = true;
+    dirtyWrite();   // copy to this device before anything else can go wrong
     render(); // re-render for the user's own change (form fields are preserved across renders)
     if (pendingSaveSince === null){ pendingSaveSince = Date.now(); }
     if (saveDebounceTimer){ clearTimeout(saveDebounceTimer); }
@@ -2497,6 +2559,7 @@
     if (state.saveBlocked){ needsFullRender = true; }
     var stillPending = !!saveDebounceTimer || saveQueued;
     if (!state.sheetsSaveError && !state.saveBlocked){ state.hasUnsavedChanges = stillPending; }
+    if (!state.sheetsSaveError && !state.saveBlocked && !stillPending){ dirtyClear(); }
 
     try{
       if (window.localStorage && (state.groups.length || state.students.length)){
