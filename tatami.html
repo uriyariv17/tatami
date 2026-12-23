@@ -1222,7 +1222,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-23 20:05';
+  var APP_VERSION = '2026-12-23 20:40';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1588,8 +1588,17 @@
       if (saveDebounceTimer){ clearTimeout(saveDebounceTimer); saveDebounceTimer = null; pendingSaveSince = null; }
       if (!savingInFlight){ saveData(); }
     };
-    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden'){ flushNow(); } });
+    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden'){ if (state.hasUnsavedChanges){ diagLog('hide', 'האפליקציה הוסתרה כשיש שינויים שלא נשמרו' + (savingInFlight ? ' (שמירה באמצע)' : '')); } flushNow(); } });
     window.addEventListener('pagehide', flushNow);
+    // coming back (or the connection returning) with something still unsaved: try again right away instead of waiting for the next tick
+    var resumeSave = function(){
+      if (!state.loaded || state.readOnly || !state.hasUnsavedChanges || state.saveBlocked || savingInFlight) return;
+      diagLog('resume', 'חזרה לאפליקציה עם שינויים שלא נשמרו, מנסה לשמור');
+      if (saveDebounceTimer){ clearTimeout(saveDebounceTimer); saveDebounceTimer = null; pendingSaveSince = null; }
+      saveData();
+    };
+    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible'){ resumeSave(); } });
+    window.addEventListener('pageshow', resumeSave); window.addEventListener('online', resumeSave); window.addEventListener('focus', resumeSave);
     // While the app is open, quietly check every ~20s whether another device saved (a tiny request; the full data is fetched only if it changed)
     var verSupported = true, pollBusy = false, pollTick = 0;
     async function pollForChanges(){
@@ -1797,6 +1806,7 @@
           }
         }catch(eSeed){}
         var dirtyBack = (USE_SHEETS_BACKEND && state.storageOk && !loadCorrupt) ? dirtyRecover(rawValue) : 0;
+        diagLog('load', 'נטען. מתאמנים: ' + state.students.length + (dirtyBack ? ', שוחזרו ' + dirtyBack + ' רשומות מהגיבוי המקומי' : ''));
         if (dirtyBack){ fixedAny = true; setTimeout(function(){ showToast('שוחזרו שינויים שלא הספיקו להישמר בפעם הקודמת.'); }, 600); }
         if (fixedAny){ saveData(); }
         setTimeout(attRecover, 300);
@@ -1835,6 +1845,37 @@
   // Every change is copied to this device the moment it is made, together with the sheet content it was based on.
   // It is deleted only when a save is CONFIRMED on the sheet. If the app is closed/frozen/offline before that,
   // the next start merges the snapshot back in, so nothing marked (attendance, sessions, anything) can vanish.
+  // ---- save diagnostics: the last 60 save events, kept on this device (⋮ עוד פעולות → אבחון שמירה) ----
+  var DIAG_KEY = 'tatami-diag-v1';
+  function diagLog(kind, msg){
+    try{
+      var a = JSON.parse(window.localStorage.getItem(DIAG_KEY) || '[]');
+      a.push({ t:Date.now(), k:kind, m:String(msg).slice(0,300), v:APP_VERSION });
+      if (a.length > 60){ a = a.slice(a.length - 60); }
+      window.localStorage.setItem(DIAG_KEY, JSON.stringify(a));
+    }catch(e){}
+  }
+  function diagRead(){ try{ return JSON.parse(window.localStorage.getItem(DIAG_KEY) || '[]'); }catch(e){ return []; } }
+  var unsavedSince = null;
+  function unsavedBarTick(){
+    var bar = document.getElementById('unsaved-bar');
+    var pend = state.loaded && !state.readOnly && (state.hasUnsavedChanges || state.saveBlocked || state.sheetsSaveError);
+    if (pend && unsavedSince === null){ unsavedSince = Date.now(); }
+    if (!pend){ unsavedSince = null; }
+    var secs = unsavedSince ? Math.round((Date.now() - unsavedSince) / 1000) : 0;
+    if (!pend || secs < 8){ if (bar){ bar.remove(); } return; }
+    var why = state.saveBlocked ? 'השמירה מושבתת (' + state.saveBlocked.type + ')' : (state.sheetsSaveError ? state.sheetsSaveError : 'ממתין לאישור מהגיליון');
+    if (!bar){
+      bar = document.createElement('div'); bar.id = 'unsaved-bar';
+      bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#7a1010;color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5;box-shadow:0 8px 24px rgba(0,0,0,.4);display:flex;gap:10px;align-items:center;flex-wrap:wrap;direction:rtl;';
+      var tx = document.createElement('div'); tx.className = 'ub-text'; tx.style.cssText = 'flex:1;min-width:200px;';
+      var b1 = document.createElement('button'); b1.textContent = 'נסה לשמור עכשיו'; b1.style.cssText = 'background:#fff;color:#7a1010;border:0;border-radius:8px;padding:7px 12px;font-weight:700;';
+      b1.onclick = function(){ state.saveBlocked = state.saveBlocked && state.saveBlocked.type === 'mass-delete' ? state.saveBlocked : null; diagLog('manual', 'לחיצה על נסה לשמור עכשיו'); if (!savingInFlight){ saveData(); } };
+      bar.appendChild(tx); bar.appendChild(b1); document.body.appendChild(bar);
+    }
+    bar.querySelector('.ub-text').textContent = '⚠ השינויים שלך עדיין לא נשמרו בגיליון (' + secs + ' שניות). השאר את האפליקציה פתוחה. סיבה: ' + why;
+  }
+  setInterval(unsavedBarTick, 2000);
   var DIRTY_KEY = 'tatami-dirty-v1';
   function dirtyWrite(){
     try{
@@ -2519,14 +2560,14 @@
     var needsFullRender = false;
     try{
       if (USE_SHEETS_BACKEND){
-        var maxAttempts = 3, lastErr = null, ok = false;
+        var maxAttempts = 3, lastErr = null, ok = false, tSave = Date.now();
         for (var attempt=1; attempt<=maxAttempts && !ok; attempt++){
           try{
             var res = await saveOnce();
             if (res && res.mergedExternal){ needsFullRender = true; }
-            ok = true;
+            ok = true; diagLog('ok', 'נשמר בגיליון תוך ' + (Date.now() - tSave) + ' מ"ש (ניסיון ' + attempt + ')' + (res && res.mergedExternal ? ', מוזג עם שינוי ממכשיר אחר' : ''));
           }catch(e){
-            lastErr = e;
+            lastErr = e; diagLog('err', 'ניסיון ' + attempt + ' נכשל: ' + ((e && e.message) ? e.message : e));
             console.error('ניסיון שמירה '+attempt+' נכשל', e);
             if (e && e.noRetry){ break; }
             if (attempt < maxAttempts){
@@ -3662,6 +3703,7 @@
         el('button',{class:'more-menu-item', onclick:function(){ state.showMoreActions=false; openModal({type:'attPdf'}); }},['📄 רשימת נוכחות (PDF)']),
         el('button',{class:'more-menu-item', onclick:function(){ state.showMoreActions=false; openModal({type:'backup'}); }},['📤 גיבוי / העברה בין מכשירים']),
         el('button',{class:'more-menu-item', onclick:function(){ state.showMoreActions=false; openRestoreDialog(); }},['🕘 שחזור מגרסה קודמת']),
+        el('button',{class:'more-menu-item', onclick:function(){ state.showMoreActions=false; openModal({type:'saveDiag'}); }},['🩺 אבחון שמירה']),
         el('div',{class:'more-menu-divider'}),
         el('button',{class:'more-menu-item', style:'color:var(--accent);font-weight:700;', onclick:function(){ state.showMoreActions=false; openNewYear(); }},['🎓 פתיחת שנה חדשה']),
         el('button',{class:'more-menu-item danger', onclick:function(){ state.showMoreActions=false; resetAllStudentsAndGroups(); }},['🗑 מחיקת כל המתאמנים והקבוצות'])
@@ -10075,6 +10117,18 @@
       ]);
     }
 
+    else if (m.type === 'saveDiag'){
+      var dl = diagRead().slice().reverse();
+      var fmtT = function(ms){ var d = new Date(ms); return ('0'+d.getDate()).slice(-2)+'.'+('0'+(d.getMonth()+1)).slice(-2)+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2); };
+      var dTxt = dl.map(function(x){ return fmtT(x.t) + '  [' + x.k + ']  ' + x.m; }).join('\n') || 'אין עדיין אירועים.';
+      var dState = 'גרסה: ' + APP_VERSION + '\nמתאמנים: ' + state.students.length + ' · לא נשמר: ' + (state.hasUnsavedChanges ? 'כן' : 'לא') + ' · חסימה: ' + (state.saveBlocked ? state.saveBlocked.type : 'אין') + ' · שגיאה: ' + (state.sheetsSaveError || 'אין');
+      content = el('div', { class:'modal' }, [
+        el('h2', {}, ['אבחון שמירה']),
+        el('div', { style:'font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:8px;' }, ['יומן אירועי השמירה במכשיר הזה. אם ליד או סימון לא הגיעו למכשיר אחר, צלם את המסך הזה ושלח לי.']),
+        el('pre', { style:'white-space:pre-wrap;direction:rtl;text-align:right;font-size:12px;background:#f4f3f0;border-radius:8px;padding:10px;max-height:46vh;overflow:auto;' }, [dState + '\n\n' + dTxt]),
+        el('div', { class:'modal-actions' }, [ el('button', { class:'btn-primary', onclick:closeModal }, ['סגירה']) ])
+      ]);
+    }
     else if (m.type === 'trialCheck'){
       var tGrp = state.groups.find(function(x){ return x.id === m.groupId; });
       var tRows = trialStudentsFor(m.groupId);
