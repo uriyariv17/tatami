@@ -632,7 +632,7 @@
   .roi-fold{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin:10px 0; } .roi-fold > summary{ cursor:pointer; font-weight:800; font-size:14.5px; }
   .roi-privbody{ margin-top:10px; padding-top:8px; border-top:1px dashed var(--line); }
   .roi-filters{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
-  .roi-fulltoggle{ margin:6px 0 10px; }
+  .roi-fulltoggle{ margin:6px 0 10px; } .roi-note-cell{ min-width:200px; white-space:normal !important; } .roi-note-cell textarea{ width:100%; min-width:190px; }
   @media (max-width:600px){ .roi-bigs{ grid-template-columns:1fr 1fr; gap:8px; } .roi-big{ padding:10px 12px; } .roi-big .v{ font-size:24px; } .roi-big .s{ font-size:11.5px; } .roi-top{ padding:12px; gap:10px 16px; } .roi-filters select,.roi-filters input{ flex:1 1 45%; } .roi-grid2{ grid-template-columns:1fr; } }
   .section-nav{ position:relative; }
   .activity-hub-wrap{ display:flex; align-items:stretch; }
@@ -1236,7 +1236,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-24 11:30';
+  var APP_VERSION = '2026-12-24 11:50';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -4982,7 +4982,7 @@
       return b.pt.total - a.pt.total || ((leadDateOf(a.s) || '') < (leadDateOf(b.s) || '') ? -1 : 1);
     });
     wrap.appendChild(el('div', { class:'roi-filters' }, [ el('b', {}, ['👥 הלידים בקמפיין (' + shown.length + ')']), qIn, stSel, agSel, soSel ]));
-    var th = ['שם', 'טלפון', 'נכנס כליד', 'קבוצת גיל', 'סטטוס', 'קבוצה', 'חודשים ששולמו', 'תשלום חודשי', 'תמורה', 'קמפיין'];
+    var th = ['שם', 'טלפון', 'נכנס כליד', 'קבוצת גיל', 'סטטוס', 'הערה', 'קבוצה', 'חודשים ששולמו', 'תשלום חודשי', 'תמורה', 'קמפיין'];
     var tb = el('tbody', {});
     shown.forEach(function(r){
       var s = r.s, st = statusInfo(s.status), g = state.groups.find(function(x){ return x.id === s.groupId; }), d = leadDateOf(s);
@@ -4990,13 +4990,14 @@
         el('td', { class:'name-cell' }, [s.name]), el('td', {}, [s.phone || '—']), el('td', {}, [d ? formatDateFull(d) : '—']),
         el('td', {}, [leadAgeSelect(s)]),
         el('td', {}, [ el('span', { class:'status-dot', style:'display:inline-block;background:' + st.color + ';margin-inline-end:6px;' }), st.label ]),
+        el('td', { class:'roi-note-cell' }, [editableInput(s, 'note', 'הערה…')]),
         el('td', {}, [g ? g.name : '—']), el('td', {}, [isPrivateLead(s) ? '—' : (r.pt.months ? String(r.pt.months) : '0')]), el('td', {}, [isPrivateLead(s) ? '—' : leadFeeInput(s)]),
         el('td', { class: (!isPrivateLead(s) && r.pt.total) ? 'good' : '', style:'font-weight:700;' }, [isPrivateLead(s) ? 'פרטני' : fmtShekel(r.pt.total)]),
         el('td', {}, [leadCampaignSelect(s)])
       ]));
     });
     var totRev = shown.reduce(function(a, r){ return a + (isPrivateLead(r.s) ? 0 : r.pt.total); }, 0), totMo = shown.reduce(function(a, r){ return a + (isPrivateLead(r.s) ? 0 : (r.pt.months || 0)); }, 0);
-    tb.appendChild(el('tr', { style:'font-weight:800;background:#f3f0ea;' }, [ el('td', {}, ['סה"כ ' + shown.length]), el('td'), el('td'), el('td'), el('td'), el('td'), el('td', {}, [String(totMo)]), el('td'), el('td', {}, [fmtShekel(totRev)]), el('td') ]));
+    tb.appendChild(el('tr', { style:'font-weight:800;background:#f3f0ea;' }, [ el('td', {}, ['סה"כ ' + shown.length]), el('td'), el('td'), el('td'), el('td'), el('td'), el('td'), el('td', {}, [String(totMo)]), el('td'), el('td', {}, [fmtShekel(totRev)]), el('td') ]));
     wrap.appendChild(el('div', { class:'roi-tbl-scroll' }, [ el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, th.map(function(t){ return el('th', {}, [t]); })) ]), tb ]) ]));
     return wrap;
   }
