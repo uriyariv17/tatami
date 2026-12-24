@@ -634,6 +634,35 @@
   .roi-filters{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
   .roi-fulltoggle{ margin:6px 0 10px; } .roi-note-cell{ min-width:200px; white-space:normal !important; } .roi-note-cell textarea{ width:100%; min-width:190px; }
   @media (max-width:600px){ .roi-bigs{ grid-template-columns:1fr 1fr; gap:8px; } .roi-big{ padding:10px 12px; } .roi-big .v{ font-size:24px; } .roi-big .s{ font-size:11.5px; } .roi-top{ padding:12px; gap:10px 16px; } .roi-filters select,.roi-filters input{ flex:1 1 45%; } .roi-grid2{ grid-template-columns:1fr; } }
+  .tech-note-cell{ min-width:170px; } .tech-note-cell textarea{ width:100%; min-width:160px; resize:none; overflow:hidden; border:1px solid var(--line); border-radius:6px; padding:4px 6px; font:inherit; font-size:13px; background:#fff; line-height:1.35; } .tech-note-th{ min-width:170px; }
+  #tech-doc-overlay{ position:fixed; inset:0; z-index:100000; background:#777; overflow:auto; direction:rtl; }
+  #tech-doc-overlay .td-toolbar{ position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; background:#222; }
+  #tech-doc-overlay .td-tip{ color:#bbb; font-size:12px; }
+  .td-wrap{ padding:14px 8px 30px; display:flex; justify-content:center; }
+  .td-page{ width:794px; background:#fff; color:#111; padding:34px 40px 30px; box-shadow:0 2px 14px rgba(0,0,0,.4); box-sizing:border-box; direction:rtl; text-align:right; }
+  .td-logo{ background:#000; text-align:center; padding:6px 0; } .td-logo img{ height:110px; max-width:100%; object-fit:contain; }
+  .td-redline{ height:5px; background:#C1121F; margin-bottom:18px; } .td-redline.end{ margin:22px 0 0; }
+  .td-title{ font-size:40px; font-weight:900; margin:0 0 18px; line-height:1.15; }
+  .td-sec{ margin-bottom:22px; break-inside:avoid; }
+  .td-bar{ background:#1a1a1c; color:#fff; font-size:25px; font-weight:800; padding:9px 18px; border-right:7px solid #C1121F; margin-bottom:12px; }
+  .td-cols{ display:grid; grid-template-columns:1fr 1fr; gap:0 26px; } .td-cols.one{ grid-template-columns:1fr; }
+  .td-colh{ color:#C1121F; font-size:24px; font-weight:800; padding-bottom:4px; border-bottom:2px solid #C1121F; margin-bottom:6px; }
+  .td-item{ display:flex; gap:12px; align-items:flex-start; padding:7px 4px; border-bottom:1px solid #ddd; break-inside:avoid; }
+  .td-n{ color:#C1121F; font-weight:800; font-size:13px; min-width:22px; padding-top:7px; } .td-it{ flex:1; }
+  .td-name{ font-size:19px; font-weight:800; line-height:1.25; } .td-note{ font-size:14px; color:#666; margin-top:1px; white-space:pre-line; }
+  .td-blank{ height:36px; border-bottom:1px solid #ddd; margin:0 8px; }
+  .td-row{ display:grid; grid-template-columns:1.1fr 1fr; gap:0 14px; padding:12px 14px; align-items:center; break-inside:avoid; } .td-row.alt{ background:#f4f4f4; } .td-row:nth-child(odd){ background:#f4f4f4; } .td-row.alt:nth-child(even){ background:transparent; }
+  .td-row-r{ display:flex; gap:12px; align-items:center; } .td-row-r .td-n{ padding-top:0; } .td-row-l{ font-size:15px; color:#444; white-space:pre-line; border-right:1px solid #ddd; padding-right:14px; }
+  .td-empty{ color:#777; padding:20px 0; }
+  @media print{
+    @page{ size:A4; margin:9mm; }
+    body > *:not(#tech-doc-overlay){ display:none !important; }
+    #tech-doc-overlay{ position:static !important; inset:auto !important; background:#fff !important; overflow:visible !important; }
+    #tech-doc-overlay .td-toolbar{ display:none !important; }
+    .td-wrap{ padding:0 !important; display:block !important; } .td-page{ box-shadow:none !important; width:auto !important; zoom:1 !important; padding:0 !important; }
+    #tech-doc-overlay *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+.tm-ctl{ gap:10px; } .tm-bigbtn{ flex:1; font-size:20px !important; padding:14px 10px !important; } .tm-stop{ border-color:#b00020 !important; color:#b00020 !important; } .tm-reccard{ border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; background:#fff; } .tm-rec-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; } .tm-rec-card{ display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; border:1px solid var(--line); border-radius:10px; padding:10px; background:#faf9f6; } .tm-rec-card.has{ border-color:#2E7D32; } .tm-rec-card.rec{ border-color:#b00020; background:#fff1f1; } .tm-rec-t{ flex:1 0 100%; font-weight:800; font-size:15px; } .tm-rec-s{ flex:1 0 100%; font-size:11.5px; color:var(--muted); line-height:1.4; margin-bottom:2px; }
   .section-nav{ position:relative; }
   .activity-hub-wrap{ display:flex; align-items:stretch; }
   .activity-badge{ background:var(--accent); color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-inline-start:6px; font-weight:700; }
@@ -1236,7 +1265,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-24 11:50';
+  var APP_VERSION = '2026-12-24 15:10';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -8745,7 +8774,7 @@
   // Training timer: work / rest rounds, spoken in Hebrew ("התחל", "עצור"/"חילוף", counting aloud)
   // ---------------------------------------------------------------
   var TM_KEY = 'tatami-timer-cfg';
-  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:5, endWord:'עצור', lastN:10, restCount:'all', voice:true, rate:1, spotify:'', useRec:true, duck:false, musicOn:true, musicVol:0.8, duckVol:0.25 };
+  var TM_DEFAULT = { work:40, rest:20, rounds:8, prep:0, endWord:'חילוף', lastN:10, restCount:'off', voice:true, rate:1, spotify:'', useRec:true, duck:false, musicOn:true, bgMusic:true, musicVol:0.8, duckVol:0.25 };
   var timerCfg = (function(){ try{ return Object.assign({}, TM_DEFAULT, JSON.parse(window.localStorage.getItem(TM_KEY) || '{}')); }catch(e){ return Object.assign({}, TM_DEFAULT); } })();
   function timerSaveCfg(){ try{ window.localStorage.setItem(TM_KEY, JSON.stringify(timerCfg)); }catch(e){} }
   var timerRun = { on:false, paused:false, t0:0, pausedAt:0, pausedTotal:0, segs:[], seg:-1, lastKey:'', iv:null, done:false, wake:null };
@@ -8788,12 +8817,16 @@
     if (timerClipFor(text) || timerHasVoice()){ timerSay(text); } else { timerBeep(beepHz || 660, beepMs || 140); }
   }
   // ---- Recorded voice (e.g. a student's voice): clips stored on this device in IndexedDB, played through WebAudio so they mix with Spotify ----
-  var TM_CLIPS = [['start','התחל'],['stop','עצור'],['swap','חילוף'],['prep','התכוננו'],['done','סיימנו, כל הכבוד']];
-  (function(){ for (var i = 1; i <= 10; i++) TM_CLIPS.push(['n' + i, String(i) + ' – ' + TM_WORDS[i]]); })();
+  var TM_CLIPS = [
+    ['start', '▶ התחל', 'מושמע בתחילת כל סיבוב'],
+    ['swap', '🔁 חילוף', 'מושמע בסוף כל סיבוב (לפני ההפסקה)'],
+    ['done', '🏁 סיימנו', 'מושמע בסוף כל הסיבובים'],
+    ['count', '🔟 ספירה 10 עד 1', 'הקלטה אחת רצופה (עד 15 שניות). היא מתחילה בזמן כך שהספרה "1" נגמרת בדיוק עם סוף הסיבוב']
+  ];
   var timerClips = {};          // key -> { buf:AudioBuffer, off:seconds }
   var timerClipBlobs = {};      // key -> { blob, type }
   function timerClipKey(text){
-    if (text === 'התחל') return 'start'; if (text === 'עצור') return 'stop'; if (text === 'חילוף') return 'swap'; if (text === 'התכוננו') return 'prep';
+    if (text === 'התחל') return 'start'; if (text === 'סיימנו') return 'done'; if (text === 'עצור') return 'stop'; if (text === 'חילוף') return 'swap'; if (text === 'התכוננו') return 'prep';
     var i = TM_WORDS.indexOf(text); return (i >= 1 && i <= 10) ? 'n' + i : '';
   }
   function tmDb(){
@@ -8816,7 +8849,9 @@
     }).then(function(buf){
       var d = buf.getChannelData(0), off = 0, th = 0.03;      // trim the silence before the word
       for (var i = 0; i < d.length; i++){ if (Math.abs(d[i]) > th){ off = Math.max(0, i / buf.sampleRate - 0.04); break; } }
-      timerClips[key] = { buf: buf, off: off };
+      var end = buf.duration;
+      for (var j = d.length - 1; j > 0; j--){ if (Math.abs(d[j]) > th){ end = Math.min(buf.duration, j / buf.sampleRate + 0.12); break; } }   // and the silence after it
+      timerClips[key] = { buf: buf, off: off, end: Math.max(end, off + 0.1) };
     }).catch(function(){ delete timerClips[key]; });
   }
   function timerLoadClips(){
@@ -8840,15 +8875,20 @@
     try{ if (navigator.audioSession){ navigator.audioSession.type = (timerCfg.voice === false) ? 'ambient' : 'auto'; } }catch(e){}
   }
   // ---- Own music with ducking: audio files picked from the phone are played inside the page through a gain node, so the volume can be lowered while the timer speaks ----
-  var timerMusic = { tracks:[], idx:0, audio:null, gain:null, urlOn:'', duckT:null, playing:false };
+  var timerMusic = { tracks:[], idx:0, audio:null, gain:null, urlOn:'', duckT:null, playing:false, want:false };
   function timerMusicTracksLoad(list){ timerMusic.tracks = list; timerMusic.idx = Math.min(timerMusic.idx, Math.max(0, list.length - 1)); }
   function timerMusicEnsure(){
     var ac = timerAC(); if (!ac) return false;
     if (!timerMusic.audio){
       var a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', '');
-      var src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination);
+      // background mode: the file plays straight from the <audio> element. Routed through WebAudio (needed for ducking) iOS stops it as soon as the app is left, e.g. for the camera.
+      var g = null;
+      if (timerCfg.bgMusic !== false){ try{ a.volume = Number(timerCfg.musicVol) || 0.8; }catch(e){} }
+      else { var src = ac.createMediaElementSource(a); g = ac.createGain(); g.gain.value = Number(timerCfg.musicVol) || 0.8; src.connect(g); g.connect(ac.destination); }
       a.addEventListener('ended', function(){ timerMusic.errs = 0; timerMusicNext(true); });
-      a.addEventListener('playing', function(){ timerMusic.errs = 0; });
+      a.addEventListener('playing', function(){ timerMusic.errs = 0; timerMusic.playing = true; timerMusicPaint(); });
+      // the phone paused us (another app such as the camera took the audio): remember that the music should be on and bring it back
+      a.addEventListener('pause', function(){ if (timerMusic.want && !a.ended){ timerMusic.playing = false; timerMusicPaint(); setTimeout(timerMusicRevive, 700); } });
       a.addEventListener('error', function(){
         timerMusic.errs = (timerMusic.errs || 0) + 1;
         if (timerMusic.errs >= Math.max(1, timerMusic.tracks.length)){ timerMusic.playing = false; timerMusicPaint(); try{ showToast('הקובץ לא נתמך בנגן. נסה קובץ MP3 או M4A.'); }catch(e){} return; }
@@ -8867,12 +8907,36 @@
     try{
       if (!timerMusic.tracks.length || !timerMusicEnsure()) return false;
       var ac = timerAC(); if (ac.state === 'suspended' && ac.resume) ac.resume();
+      try{ if (navigator.audioSession && timerCfg.voice !== false){ navigator.audioSession.type = 'playback'; } }catch(e){}
       if (!timerMusic.audio.src && !timerMusicLoadTrack()) return false;
       var pr = timerMusic.audio.play(); if (pr && pr.catch){ pr.catch(function(){ timerMusic.playing = false; timerMusicPaint(); }); }
-      timerMusic.playing = true; timerMusicPaint(); return true;
+      timerMusic.want = true; timerMusic.playing = true; timerMusicPaint(); timerMediaSession(true); return true;
     }catch(e){ return false; }
   }
-  function timerMusicPause(){ try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusic.playing = false; timerMusicPaint(); }
+  function timerMusicPause(){ timerMusic.want = false; timerMediaSession(false); try{ if (timerMusic.audio) timerMusic.audio.pause(); }catch(e){} timerMusic.playing = false; timerMusicPaint(); }
+  // tells iOS this is real media playback (keeps it alive better in the background / lock screen)
+  function timerMediaSession(on){
+    try{
+      if (!('mediaSession' in navigator)) return;
+      if (on){
+        var t = timerMusic.tracks[timerMusic.idx];
+        navigator.mediaSession.metadata = new MediaMetadata({ title:(t && t.name) || 'טיימר אימון', artist:'Ninjutsu Haifa' });
+        navigator.mediaSession.playbackState = 'playing';
+        navigator.mediaSession.setActionHandler('play', function(){ timerMusic.want = true; timerMusicRevive(); });
+        navigator.mediaSession.setActionHandler('pause', function(){ timerMusicPause(); });
+        navigator.mediaSession.setActionHandler('nexttrack', function(){ timerMusicNext(false); });
+      } else { navigator.mediaSession.playbackState = 'paused'; }
+    }catch(e){}
+  }
+  function timerMusicRevive(){
+    try{
+      if (!timerMusic.want || !timerMusic.audio) return;
+      var ac = timerAC(); if (ac && ac.state !== 'running' && ac.resume){ ac.resume(); }
+      if (timerMusic.audio.paused){ var pr = timerMusic.audio.play(); if (pr && pr.catch){ pr.catch(function(){}); } }
+    }catch(e){}
+  }
+  ['visibilitychange','pageshow','focus','online'].forEach(function(ev){ (ev === 'visibilitychange' ? document : window).addEventListener(ev, function(){ if (document.visibilityState === 'visible'){ timerMusicRevive(); setTimeout(timerMusicRevive, 500); setTimeout(timerMusicRevive, 1500); } }); });
+  setInterval(function(){ if (timerMusic.want && document.visibilityState === 'visible'){ timerMusicRevive(); } }, 1500);
   function timerMusicNext(auto){
     if (!timerMusic.tracks.length) return;
     timerMusic.idx = (timerMusic.idx + 1) % timerMusic.tracks.length;
@@ -8880,7 +8944,10 @@
     timerMusicPaint();
   }
   function timerMusicSetGain(v){
-    try{ if (timerMusic.gain){ var ac = timerAC(); timerMusic.gain.gain.cancelScheduledValues(ac.currentTime); timerMusic.gain.gain.setTargetAtTime(v, ac.currentTime, 0.08); } }catch(e){}
+    try{
+      if (timerMusic.gain){ var ac = timerAC(); timerMusic.gain.gain.cancelScheduledValues(ac.currentTime); timerMusic.gain.gain.setTargetAtTime(v, ac.currentTime, 0.08); }
+      else if (timerMusic.audio){ timerMusic.audio.volume = Math.max(0, Math.min(1, v)); }   // (iPhone ignores this: no ducking in background mode)
+    }catch(e){}
   }
   function timerMusicRestore(){ timerMusicSetGain(Number(timerCfg.musicVol) || 0.8); }
   // lower the music while something is spoken / beeped, then bring it back
@@ -8930,7 +8997,6 @@
   function timerNum(n){ return n >= 0 && n <= 10 ? TM_WORDS[n] : String(n); }
   function timerBuildSegs(){
     var c = timerCfg, s = [], t = 0, add = function(type, d, round){ s.push({ type:type, start:t, end:t + d, d:d, round:round }); t += d; };
-    if (c.prep > 0) add('prep', c.prep, 0);
     for (var r = 1; r <= c.rounds; r++){ add('work', c.work, r); if (r < c.rounds && c.rest > 0) add('rest', c.rest, r); }
     return s;
   }
@@ -8943,15 +9009,30 @@
     if (!timerRun.on || !sg){
       disp.textContent = timerRun.done ? '✓' : String(timerCfg.work);
       phase.textContent = timerRun.done ? 'סיימנו! כל הכבוד' : 'מוכן';
-      round.textContent = timerRun.done ? '' : 'סבבים: ' + timerCfg.rounds;
+      round.textContent = timerRun.done ? '' : 'סיבובים: ' + timerCfg.rounds;
       bar.style.width = '0%'; box.setAttribute('data-ph', timerRun.done ? 'done' : 'idle'); return;
     }
     var rem = Math.max(0, Math.ceil(sg.end - timerElapsed()));
     disp.textContent = String(rem);
-    phase.textContent = sg.type === 'work' ? 'פעילות' : (sg.type === 'rest' ? 'מנוחה – חילוף' : 'התכוננות');
-    round.textContent = sg.type === 'prep' ? 'מתחילים…' : 'סבב ' + sg.round + ' מתוך ' + timerCfg.rounds;
+    phase.textContent = sg.type === 'work' ? 'סיבוב' : 'חילוף – הפסקה';
+    round.textContent = (sg.type === 'rest' ? 'אחרי סיבוב ' : 'סיבוב ') + sg.round + ' מתוך ' + timerCfg.rounds;
     bar.style.width = Math.min(100, Math.max(0, (1 - (sg.end - timerElapsed()) / sg.d) * 100)) + '%';
     box.setAttribute('data-ph', sg.type);
+  }
+  // the single recording "10…1": started so that it ends exactly when the round ends
+  function timerPlayCount(sg, t){
+    var c = timerClips.count, ac = timerAC(); if (!c || !ac) return false;
+    var len = c.end - c.off, left = sg.end - t, delay = left - len, from = c.off;
+    if (delay < 0){ from = c.off - delay; delay = 0; }          // round shorter than the recording: skip its beginning
+    if (from >= c.end - 0.05) return true;
+    try{
+      if (ac.state !== 'running' && ac.resume) ac.resume();
+      var s = ac.createBufferSource(), g = ac.createGain(); s.buffer = c.buf; g.gain.value = 1.6; s.connect(g); g.connect(ac.destination);
+      s.start(ac.currentTime + delay, from, Math.max(0.05, c.end - from));
+      timerRun.cnt = s;
+      setTimeout(function(){ timerDuck((c.end - from) * 1000); }, delay * 1000);
+      return true;
+    }catch(e){ return false; }
   }
   function timerTick(){
     if (!timerRun.on || timerRun.paused) return;
@@ -8961,21 +9042,21 @@
     var i = 0; while (i < segs.length - 1 && t >= segs[i].end) i++;
     var sg = segs[i], rem = Math.ceil(sg.end - t);
     if (i !== timerRun.seg){
-      var prev = segs[timerRun.seg]; timerRun.seg = i; timerRun.lastKey = '';
-      if (sg.type === 'work'){ timerSay('התחל'); timerBeep(880, 350); }
-      else if (sg.type === 'rest'){ timerSay(timerCfg.endWord); timerBeep(520, 450); }
-      else if (sg.type === 'prep'){ timerSay('התכוננו'); }
+      timerRun.seg = i; timerRun.lastKey = '';
+      if (sg.type === 'work'){ timerSay('התחל'); if (!timerClipFor('התחל')){ timerBeep(880, 350); } }
+      else if (sg.type === 'rest'){ timerSay('חילוף'); if (!timerClipFor('חילוף')){ timerBeep(520, 450); } }
+    }
+    var useCount = timerCfg.useRec !== false && !!timerClips.count;
+    if (sg.type === 'work' && useCount && timerRun.cntRound !== sg.round){
+      var clen = timerClips.count.end - timerClips.count.off;
+      if (sg.end - t <= clen + 0.5){ timerRun.cntRound = sg.round; timerPlayCount(sg, t); }
     }
     var key = i + ':' + rem;
     if (key !== timerRun.lastKey){
       var firstOfSeg = timerRun.lastKey === '';
       timerRun.lastKey = key;
-      if (!firstOfSeg || sg.type !== 'work'){ /* numbers are spoken on every new whole second except the very first second of the segment (the command word covers it) */ }
-      if (!firstOfSeg){
-        if (sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN && rem >= 1){ timerCue(timerNum(rem), rem <= 3 ? 980 : 700, rem <= 3 ? 200 : 120); }
-        else if (sg.type === 'rest' && timerCfg.restCount !== 'off' && rem >= 1 && (timerCfg.restCount === 'all' || rem <= 5)){ timerCue(timerNum(rem), rem <= 3 ? 880 : 500, 120); }
-        else if (sg.type === 'prep' && rem >= 1){ timerCue(timerNum(rem), 600, 120); }
-      }
+      // no recording of the countdown: say the numbers second by second instead
+      if (!firstOfSeg && !useCount && sg.type === 'work' && timerCfg.lastN > 0 && rem <= timerCfg.lastN && rem >= 1){ timerCue(timerNum(rem), rem <= 3 ? 980 : 700, rem <= 3 ? 200 : 120); }
     }
     timerPaint();
   }
@@ -8986,19 +9067,16 @@
     }catch(e){}
   }
   function timerFinish(){
-    // the last round ends with the stop word, then the closing line
+    // after the last round: "סיימנו"
     timerRun.on = false; timerRun.done = true; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
-    var ek = timerClipFor(timerCfg.endWord);
-    if (ek && timerClips.done && timerCfg.useRec !== false){ timerPlayClip(ek, function(){ timerPlayClip('done'); }); }
-    else if (ek){ timerPlayClip(ek, function(){ timerSay('סיימנו. כל הכבוד'); }); }
-    else { timerSay(timerCfg.endWord + '. סיימנו. כל הכבוד'); }
-    timerBeep(520, 600);
+    timerSay('סיימנו');
+    if (!timerClipFor('סיימנו')){ timerBeep(520, 600); }
     setTimeout(timerMusicPause, 6000);
-    timerPaint(); var b = document.getElementById('tmGo'); if (b) b.textContent = '▶ התחל שוב';
+    timerPaint();
   }
   function timerStart(){
     timerCfg.work = Math.max(1, Number(timerCfg.work) || 40); timerCfg.rounds = Math.max(1, Number(timerCfg.rounds) || 1);
-    timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false;
+    timerRun.segs = timerBuildSegs(); timerRun.t0 = performance.now(); timerRun.pausedTotal = 0; timerRun.paused = false; timerRun.cntRound = 0;
     timerRun.on = true; timerRun.done = false; timerRun.seg = -1; timerRun.lastKey = '';
     timerSession();   // music mode: mix with music from another app; otherwise the normal session so speech is audible
     try{
@@ -9021,6 +9099,7 @@
   function timerReset(){
     timerRun.on = false; timerRun.done = false; timerRun.paused = false; clearInterval(timerRun.iv); timerRun.iv = null; timerWake(false);
     try{ window.speechSynthesis.cancel(); }catch(e){}
+    try{ if (timerRun.cnt) timerRun.cnt.stop(); }catch(e){} try{ if (timerRun.src) timerRun.src.stop(); }catch(e){} try{ if (timerRun.el) timerRun.el.pause(); }catch(e){}
     timerMusicPause();
     timerPaint();
   }
@@ -9028,33 +9107,35 @@
   function renderTimerSection(app){
     var wrap = el('div', { class:'tm-wrap' });
     wrap.appendChild(el('style', {}, ['.tm-wrap{max-width:720px;margin:0 auto;} .tm-box{border-radius:18px;padding:18px 12px;text-align:center;color:#fff;background:#555;transition:background .2s;margin:10px 0;} .tm-box[data-ph=work]{background:#1f8f3a;} .tm-box[data-ph=rest]{background:#d9731a;} .tm-box[data-ph=prep]{background:#2d6cdf;} .tm-box[data-ph=done]{background:#7a3db8;} .tm-phase{font-size:26px;font-weight:700;} .tm-disp{font-size:min(38vw,190px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;} .tm-round{font-size:18px;opacity:.9;} .tm-barw{height:10px;background:rgba(255,255,255,.3);border-radius:6px;margin:12px 6px 0;overflow:hidden;} .tm-bar{height:100%;background:#fff;width:0;} .tm-ctl{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0;} .tm-ctl button{font-size:20px;padding:12px 26px;border-radius:12px;} .tm-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;} .tm-set label{display:flex;flex-direction:column;font-size:12.5px;gap:3px;} .tm-set input,.tm-set select{padding:8px;font-size:16px;}']));
-    wrap.appendChild(el('div', { class:'group-header' }, [ el('div', {}, [ el('h2', {}, ['⏱ טיימר אימון']), el('p', { style:'color:var(--muted);font-size:13px;margin:4px 0 0;' }, ['זמן פעילות וזמן התכוננות לסבב הבא, עם קול בעברית. כדי שהקול יעבוד: להגביר ווליום, לא להעביר למצב שקט, ולהשאיר את המסך דלוק (האפליקציה מנסה לשמור אותו דלוק).']) ]) ]));
+    wrap.appendChild(el('div', { class:'group-header' }, [ el('div', {}, [ el('h2', {}, ['⏱ טיימר אימון']), el('p', { style:'color:var(--muted);font-size:13px;margin:4px 0 0;' }, ['סיבובים והפסקות. מושמעים: התחל בתחילת כל סיבוב, ספירה 10 עד 1 בסוף הסיבוב, חילוף בין הסיבובים, וסיימנו בסוף.']) ]) ]));
     var box = el('div', { class:'tm-box', id:'tmBox', 'data-ph':'idle' }, [
       el('div', { class:'tm-phase', id:'tmPhase' }, ['מוכן']), el('div', { class:'tm-disp', id:'tmDisp' }, [String(timerCfg.work)]), el('div', { class:'tm-round', id:'tmRound' }, ['']),
       el('div', { class:'tm-barw' }, [ el('div', { class:'tm-bar', id:'tmBar' }) ])
     ]);
     wrap.appendChild(box);
-    var go = el('button', { class:'btn-primary', id:'tmGo', onclick:function(){ timerStart(); this.textContent = '↻ התחל מחדש'; } }, [timerRun.on ? '↻ התחל מחדש' : '▶ התחל']);
-    var pause = el('button', { class:'btn-ghost', onclick:function(){ timerPauseToggle(); this.textContent = timerRun.paused ? '▶ המשך' : '⏸ השהה'; } }, [timerRun.paused ? '▶ המשך' : '⏸ השהה']);
-    wrap.appendChild(el('div', { class:'tm-ctl' }, [ go, pause, el('button', { class:'btn-ghost', onclick:function(){ timerReset(); go.textContent = '▶ התחל'; } }, ['↺ אפס']) ]));
+    var go = el('button', { class:'btn-primary tm-bigbtn', id:'tmGo', onclick:function(){ if (timerRun.on){ return; } timerStart(); } }, ['▶ התחל']);
+    var stopB = el('button', { class:'btn-ghost tm-bigbtn tm-stop', id:'tmStop', onclick:function(){ timerReset(); } }, ['⏹ עצור']);
+    wrap.appendChild(el('div', { class:'tm-ctl' }, [ go, stopB ]));
     var num = function(key, label, min){ var i = el('input', { type:'number', inputmode:'numeric', min:String(min || 0), value:String(timerCfg[key]) }); i.addEventListener('change', function(e){ timerCfg[key] = Math.max(min || 0, Number(e.target.value) || 0); timerSaveCfg(); timerPaint(); }); return el('label', {}, [label, i]); };
     var selc = function(key, label, opts){ var s = el('select', {}, opts.map(function(o){ return el('option', Object.assign({ value:o[0] }, String(timerCfg[key]) === String(o[0]) ? { selected:'selected' } : {}), [o[1]]); })); s.addEventListener('change', function(e){ var v = e.target.value; timerCfg[key] = (v === 'true') ? true : (v === 'false' ? false : (isNaN(Number(v)) || v === '' ? v : Number(v))); timerSaveCfg(); }); return el('label', {}, [label, s]); };
     wrap.appendChild(el('div', { class:'tm-set' }, [
-      num('work', 'זמן פעילות (שניות)', 1), num('rest', 'זמן התכוננות לסבב הבא (שניות)', 0), num('rounds', 'מספר סבבים', 1), num('prep', 'הכנה לפני תחילה (שניות)', 0),
-      selc('endWord', 'מה אומר בסוף פעילות', [['עצור', 'עצור'], ['חילוף', 'חילוף']]),
-      num('lastN', 'ספירה בקול בשניות האחרונות של הפעילות (0 = כבוי)', 0),
-      selc('restCount', 'ספירה בקול בזמן ההתכוננות', [['all', 'כל שנייה'], ['last5', '5 שניות אחרונות'], ['off', 'בלי ספירה']]),
-      selc('voice', 'קול', [['true', 'קול בעברית (ואם אין – צלילים)'], ['false', 'צלילים בלבד (מתאים לשילוב עם מוזיקה)']]),
-      selc('rate', 'מהירות דיבור', [['0.9', 'איטי'], ['1', 'רגיל'], ['1.15', 'מהיר']])
+      num('work', 'כמה זמן סיבוב (שניות)', 1), num('rest', 'כמה זמן הפסקה בין סיבוב לסיבוב (שניות)', 0), num('rounds', 'כמה סיבובים', 1)
     ]));
-    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerVoice.err = ''; var ok = timerSay('התחל. שלוש, שתיים, אחת. עצור'); if (!ok || !timerHasVoice()){ timerBeep(660, 200); setTimeout(function(){ timerBeep(880, 200); }, 350); } timerPaintVoice(); } }, ['🔊 בדיקת קול']) ]));
-    wrap.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class: timerCfg.voice === false ? 'btn-primary' : 'btn-ghost', onclick:function(){ timerCfg.voice = (timerCfg.voice === false); timerCfg.useRec = true; timerSaveCfg(); render(); } }, [timerCfg.voice === false ? '🎧 מצב מוזיקה פעיל (לחץ לביטול)' : '🎧 הפעל מצב מוזיקה']) ]));
+    var adv = el('details', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
+      el('summary', { style:'font-weight:700;cursor:pointer;' }, ['🔧 הגדרות קול מתקדמות (קול מסונתז, מצב מוזיקה)']),
+      el('div', { class:'tm-set', style:'margin-top:8px;' }, [
+        selc('voice', 'קול', [['true', 'קול בעברית (ואם אין – צלילים)'], ['false', 'צלילים בלבד (מתאים לשילוב עם מוזיקה)']]),
+        selc('rate', 'מהירות דיבור', [['0.9', 'איטי'], ['1', 'רגיל'], ['1.15', 'מהיר']])
+      ])
+    ]);
+    adv.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class:'btn-ghost', onclick:function(){ timerVoice.err = ''; var ok = timerSay('התחל. שלוש, שתיים, אחת. עצור'); if (!ok || !timerHasVoice()){ timerBeep(660, 200); setTimeout(function(){ timerBeep(880, 200); }, 350); } timerPaintVoice(); } }, ['🔊 בדיקת קול']) ]));
+    adv.appendChild(el('div', { class:'tm-ctl' }, [ el('button', { class: timerCfg.voice === false ? 'btn-primary' : 'btn-ghost', onclick:function(){ timerCfg.voice = (timerCfg.voice === false); timerCfg.useRec = true; timerSaveCfg(); render(); } }, [timerCfg.voice === false ? '🎧 מצב מוזיקה פעיל (לחץ לביטול)' : '🎧 הפעל מצב מוזיקה']) ]));
     var duckSel = el('select', {}, [ el('option', Object.assign({ value:'false' }, !timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: כבוי (מערבב בלבד)']), el('option', Object.assign({ value:'true' }, timerCfg.duck ? { selected:'selected' } : {}), ['הנמכת מוזיקה: ניסיוני – לנסות להנמיך בזמן ספירה']) ]);
     duckSel.addEventListener('change', function(e){ timerCfg.duck = e.target.value === 'true'; timerSaveCfg(); });
-    wrap.appendChild(el('div', { class:'fhint', style:'text-align:center;margin:0 0 6px;line-height:1.6;' }, ['מצב מוזיקה: הקול המסונתז של האייפון כבוי (הוא זה שעוצר את הספוטיפיי), ובמקומו נשמעים הקלטות שלך וצלילים. כך המוזיקה ממשיכה לנגן.']));
-    wrap.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
+    adv.appendChild(el('div', { class:'fhint', style:'text-align:center;margin:0 0 6px;line-height:1.6;' }, ['מצב מוזיקה: הקול המסונתז של האייפון כבוי (הוא זה שעוצר את הספוטיפיי), ובמקומו נשמעים הקלטות שלך וצלילים. כך המוזיקה ממשיכה לנגן.']));
+    adv.appendChild(el('div', { class:'fhint', id:'tmVoiceStatus', style:'text-align:center;margin:4px 0;' }, [timerVoiceStatusText()]));
     // Recorded voice card
-    var recBox = el('div', { id:'tmRecRows' });
+    var recBox = el('div', { id:'tmRecRows', class:'tm-rec-grid' });
     var recMsg = el('div', { class:'fhint', id:'tmRecMsg', style:'margin:6px 0;min-height:18px;' }, ['']);
     var recState = { key:null, rec:null, stream:null, timer:null };
     function recSay(t){ recMsg.textContent = t; }
@@ -9062,8 +9143,8 @@
       recBox.innerHTML = '';
       TM_CLIPS.forEach(function(c){
         var has = !!timerClipBlobs[c[0]], isRec = recState.key === c[0];
-        var row = el('div', { style:'display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;' }, [
-          el('span', { style:'flex:1;min-width:110px;font-weight:600;' }, [(has ? (timerClips[c[0]] ? '✓ ' : '⚠ ') : '○ ') + c[1] + ((has && !timerClips[c[0]]) ? ' (נשמר, יושמע ישירות)' : '')]),
+        var row = el('div', { class:'tm-rec-card' + (has ? ' has' : '') + (isRec ? ' rec' : '') }, [
+          el('div', { class:'tm-rec-t' }, [(has ? (timerClips[c[0]] ? '✓ ' : '⚠ ') : '○ ') + c[1] + ((has && !timerClips[c[0]]) ? ' (נשמר, יושמע ישירות)' : '')]), el('div', { class:'tm-rec-s' }, [c[2] || '']),
           el('button', { class: isRec ? 'btn-primary' : 'btn-ghost', style:'padding:6px 10px;', onclick:function(){ isRec ? recStop() : recStart(c[0]); } }, [isRec ? '⏹ עצור' : (has ? '⏺ הקלט מחדש' : '⏺ הקלט')]),
           el('label', { class:'btn-ghost', style:'padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;', title:'העלאת קובץ שמע' }, ['📁', el('input', { type:'file', style:'display:none;', onchange:function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) recSave(c[0], f); } })]),
           has ? el('button', { class:'btn-ghost', style:'padding:6px 10px;', onclick:function(){ timerPlayClip(c[0]) || recSay('אי אפשר להשמיע – נסה להקליט מחדש.'); } }, ['▶']) : null,
@@ -9129,8 +9210,9 @@
           }catch(e){ started = false; recState.rec = null; recState.key = null; }
         }
         if (!started){ recStartWav(key, stream); }
-        recPaint(); recSay('מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
-        clearTimeout(recState.timer); recState.timer = setTimeout(function(){ recStop(); }, 3000);
+        recPaint(); var maxMs = key === 'count' ? 15000 : 3000;
+        recSay(key === 'count' ? 'מקליט… אמור "עשר, תשע, … אחת" ברצף ולחץ "עצור" (נעצר לבד אחרי 15 שניות).' : 'מקליט… אמור את המילה ולחץ "עצור" (נעצר לבד אחרי 3 שניות).');
+        clearTimeout(recState.timer); recState.timer = setTimeout(function(){ recStop(); }, maxMs);
       }).catch(function(err){
         recCleanup();
         var n = (err && err.name) || 'שגיאה', standalone = !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
@@ -9147,12 +9229,17 @@
     function recStop(){ try{ if (recState.rec && recState.rec.state !== 'inactive') recState.rec.stop(); }catch(e){} }
     var useRecSel = el('select', {}, [ el('option', Object.assign({ value:'true' }, timerCfg.useRec !== false ? { selected:'selected' } : {}), ['להשתמש בהקלטות שלי (מה שלא הוקלט – קול רגיל)']), el('option', Object.assign({ value:'false' }, timerCfg.useRec === false ? { selected:'selected' } : {}), ['לא להשתמש בהקלטות']) ]);
     useRecSel.addEventListener('change', function(e){ timerCfg.useRec = e.target.value === 'true'; timerSaveCfg(); });
-    var recDet = el('details', { class:'roi-card', style:'margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px;' }, [
-      el('summary', { style:'font-weight:700;cursor:pointer;' }, ['🎙 הקלטת הספירה בקול של תלמיד']),
-      el('div', { class:'fhint', style:'margin:6px 0;line-height:1.6;' }, ['מקליטים כל מילה בנפרד: "התחל", "עצור"/"חילוף", "התכוננו", הספרות 1–10 ו"סיימנו, כל הכבוד". כדאי שכל מילה תהיה קצרה (פחות משנייה) כדי שהספירה תתאים לקצב. ההקלטות נשמרות במכשיר הזה בלבד, אז כדאי להקליט על הטלפון שבו משתמשים בטיימר.']),
-      useRecSel, recMsg, recBox
+    var recDet = el('div', { class:'tm-reccard' }, [
+      el('div', { style:'font-weight:800;font-size:16px;margin-bottom:4px;' }, ['🎙 ההקלטות']),
+      el('div', { class:'fhint', style:'margin:4px 0 8px;line-height:1.6;' }, ['לכל הקלטה: ⏺ הקלט, 📁 העלאת קובץ, ▶ האזנה, 🗑 מחיקה. מה שלא הוקלט – יושמע בקול רגיל או בצליל.']),
+      recMsg, recBox
     ]);
     wrap.appendChild(recDet);
+    adv.appendChild(el('div', { style:'margin-top:8px;' }, [useRecSel]));
+    var bgChk = el('input', Object.assign({ type:'checkbox' }, timerCfg.bgMusic !== false ? { checked:'checked' } : {}));
+    bgChk.addEventListener('change', function(e){ timerCfg.bgMusic = e.target.checked; timerSaveCfg(); timerMusicPause(); try{ if (timerMusic.audio){ timerMusic.audio.removeAttribute('src'); } }catch(x){} timerMusic.audio = null; timerMusic.gain = null; timerMusic.urlOn = ''; showToast(timerCfg.bgMusic ? 'המוזיקה תמשיך לנגן גם כשעוברים לאפליקציה אחרת (בלי הנמכה).' : 'המוזיקה תונמך בזמן הספירה, אבל עלולה להיעצר כשעוברים לאפליקציה אחרת.'); });
+    adv.appendChild(el('label', { style:'display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13.5px;line-height:1.5;' }, [bgChk, el('span', {}, ['להמשיך מוזיקה ברקע, למשל כשעוברים למצלמה (בלי הנמכת מוזיקה בזמן הספירה)'])]));
+    wrap.appendChild(adv);
     recPaint();
     timerLoadClips().then(function(){ recPaint(); try{ musPaint(); }catch(e){} });
     // Music from the phone's own files (can be ducked while the timer counts)
@@ -9646,6 +9733,89 @@
     app.appendChild(wheelUI.root);
   }
 
+  // ---------- official printable technique document ----------
+  var FINISH_SUBJECT = 'נקודות סיום קרב';
+  function techDocCats(scope){
+    var cats = state.techCategories;
+    if (scope === 'finish'){ return cats.filter(function(c){ return (c.subject || '') === FINISH_SUBJECT || c.name === FINISH_SUBJECT; }); }
+    if (scope === 'rest'){ return cats.filter(function(c){ return !((c.subject || '') === FINISH_SUBJECT || c.name === FINISH_SUBJECT); }); }
+    if (scope && scope.indexOf('cat:') === 0){ return cats.filter(function(c){ return c.id === scope.slice(4); }); }
+    if (scope && scope.indexOf('subj:') === 0){ return cats.filter(function(c){ return (c.subject || 'כללי') === scope.slice(5); }); }
+    return cats;
+  }
+  function techDocDefaultTitle(scope){
+    if (scope === 'finish'){ return 'מצבי הכרעה בקרב'; }
+    if (scope === 'rest'){ return 'מאגר טכניקות'; }
+    if (scope && scope.indexOf('cat:') === 0){ var c = state.techCategories.find(function(x){ return x.id === scope.slice(4); }); return c ? c.name : 'טכניקות'; }
+    if (scope && scope.indexOf('subj:') === 0){ return scope.slice(5); }
+    return 'טכניקות';
+  }
+  function buildTechDoc(opts){
+    var cats = techDocCats(opts.scope);
+    var page = el('div', { class:'td-page' });
+    page.appendChild(el('div', { class:'td-logo' }, [ el('img', { src:LOGO_SRC, alt:'Ninjutsu Haifa' }) ]));
+    page.appendChild(el('div', { class:'td-redline' }));
+    page.appendChild(el('h1', { class:'td-title' }, [opts.title || '']));
+    var pad2 = function(n){ return (n < 10 ? '0' : '') + n; };
+    var itemEl = function(t, i, rowMode){
+      var note = (opts.notes && t.note) ? String(t.note).trim() : '';
+      if (rowMode){
+        return el('div', { class:'td-row' + (i % 2 ? ' alt' : '') }, [
+          el('div', { class:'td-row-r' }, [ el('span', { class:'td-n' }, [pad2(i + 1)]), el('span', { class:'td-name' }, [t.name]) ]),
+          el('div', { class:'td-row-l' }, [note])
+        ]);
+      }
+      return el('div', { class:'td-item' }, [
+        el('span', { class:'td-n' }, [pad2(i + 1)]),
+        el('div', { class:'td-it' }, [ el('div', { class:'td-name' }, [t.name]), note ? el('div', { class:'td-note' }, [note]) : null ].filter(Boolean))
+      ]);
+    };
+    var shown = 0;
+    cats.forEach(function(cat){
+      var all = state.techniques.filter(function(t){ return t.categoryId === cat.id; });
+      var subs = state.techSubCategories.filter(function(x){ return x.categoryId === cat.id; });
+      if (!all.length && !subs.length){ return; }
+      var sec = el('div', { class:'td-sec' });
+      sec.appendChild(el('div', { class:'td-bar' }, [cat.name]));
+      var loose = all.filter(function(t){ return !t.subCategoryId || !subs.some(function(x){ return x.id === t.subCategoryId; }); });
+      if (!subs.length){
+        var list = el('div', { class:'td-rows' });
+        loose.forEach(function(t, i){ list.appendChild(itemEl(t, i, true)); shown++; });
+        sec.appendChild(list);
+      } else {
+        var cols = el('div', { class:'td-cols' + (subs.length + (loose.length ? 1 : 0) === 1 ? ' one' : '') });
+        var mkCol = function(name, techs){
+          var col = el('div', { class:'td-col' }, [ el('div', { class:'td-colh' }, [name]) ]);
+          if (techs.length){ techs.forEach(function(t, i){ col.appendChild(itemEl(t, i, false)); shown++; }); }
+          else { for (var k = 0; k < 5; k++){ col.appendChild(el('div', { class:'td-blank' })); } }
+          cols.appendChild(col);
+        };
+        subs.forEach(function(sc){ mkCol(sc.name, all.filter(function(t){ return t.subCategoryId === sc.id; })); });
+        if (loose.length){ mkCol('כללי', loose); }
+        sec.appendChild(cols);
+      }
+      page.appendChild(sec);
+    });
+    if (!shown){ page.appendChild(el('p', { class:'td-empty' }, ['אין טכניקות להצגה בבחירה הזו. הוסף קטגוריות וטכניקות בדף הטכניקות.'])); }
+    page.appendChild(el('div', { class:'td-redline end' }));
+    return page;
+  }
+  function closeTechDoc(){ var o = document.getElementById('tech-doc-overlay'); if (o && o.parentNode){ o.parentNode.removeChild(o); } }
+  function openTechDoc(opts){
+    closeTechDoc();
+    var ov = el('div', { id:'tech-doc-overlay' });
+    ov.appendChild(el('div', { class:'td-toolbar' }, [
+      el('button', { class:'btn-primary', onclick:function(){ window.print(); } }, ['🖨 הדפסה / שמירה כ-PDF']),
+      el('button', { class:'btn-ghost', onclick:closeTechDoc }, ['✕ סגירה']),
+      el('span', { class:'td-tip' }, ['בחלון ההדפסה בחר "שמירה כ-PDF" כדי לקבל קובץ.'])
+    ]));
+    var wrap = el('div', { class:'td-wrap' }, [ buildTechDoc(opts) ]);
+    ov.appendChild(wrap);
+    document.body.appendChild(ov);
+    var sc = Math.min(1, (window.innerWidth - 16) / 794);
+    var pg = ov.querySelector('.td-page'); if (pg && sc < 1){ pg.style.zoom = String(sc); }
+  }
+
   function renderTechniquesSection(app){
     var header = el('header',{},[
       el('div',{class:'brand'},[
@@ -9680,6 +9850,7 @@
     var actionsRow2 = el('div',{class:'schedule-actions'});
     if (!state.readOnly){
       actionsRow2.appendChild(el('button',{class:'tab-add', onclick:function(){ openModal({type:'addTechCategory'}); }},['+ קטגוריה חדשה']));
+      actionsRow2.appendChild(el('button',{class:'tab-add', style:'background:#1a1a1a;', onclick:function(){ openModal({type:'techDoc'}); }},['📄 הפקת מסמך']));
       actionsRow2.appendChild(el('button',{class:'btn-ghost', onclick:function(){ openModal({type:'importTechniques'}); }},['ייבוא טכניקות']));
       actionsRow2.appendChild(el('button',{class:'btn-ghost', style:'border-color:#8A1010;color:#8A1010;', onclick:resetAllTechniques},['🗑 מחיקת כל הטכניקות']));
     }
@@ -9847,6 +10018,7 @@
     var thead = el('thead',{},[ el('tr',{},
       (state.readOnly ? [] : [ el('th',{class:'col-narrow'},['']) ])
       .concat([ el('th',{},['שם הטכניקה']) ])
+      .concat([ el('th',{class:'tech-note-th'},['הערה']) ])
       .concat(showCategory ? [el('th',{},['קטגוריה'])] : [])
       .concat(CHECK_LABELS.map(function(label){
         return el('th',{class:'col-narrow'},[label]);
@@ -9868,6 +10040,18 @@
         el('td',{class:'drag-cell', title:'גרירה לקטגוריה או תת-קטגוריה אחרת'},['⠿']),
         nameCell
       ];
+      var noteTd;
+      if (state.readOnly){ noteTd = el('td',{class:'tech-note-cell'},[t.note || '']); }
+      else {
+        var nta = el('textarea',{rows:'1', placeholder:'הערה…', title:'הערה לטכניקה (מופיעה במסמך המודפס)'});
+        nta.value = t.note || '';
+        var nfit = function(){ nta.style.height = 'auto'; nta.style.height = Math.max(30, nta.scrollHeight + 2) + 'px'; };
+        nta.addEventListener('input', nfit);
+        nta.addEventListener('change', function(e){ var v = e.target.value; if (v !== (t.note || '')){ updateTechnique(t.id, { note: v }); } });
+        setTimeout(nfit, 0);
+        noteTd = el('td',{class:'tech-note-cell'},[nta]);
+      }
+      rowCells.push(noteTd);
       if (showCategory){
         var cat = state.techCategories.find(function(c){return c.id===t.categoryId;});
         rowCells.push(el('td',{},[cat ? cat.name : '—']));
@@ -10177,6 +10361,35 @@
         el('div', { class:'modal-actions' }, [ el('button', { class:'btn-primary', onclick:closeModal }, ['סגירה']) ])
       ]);
     }
+    else if (m.type === 'techDoc'){
+      var tdo = state.techDocOpts = state.techDocOpts || { scope:'finish', title:'', notes:true };
+      var tdScope = el('select', { style:'width:100%;' });
+      var addOpt = function(v, l){ tdScope.appendChild(el('option', { value:v }, [l])); };
+      addOpt('finish', '⚔️ נקודות סיום קרב – מסמך נפרד');
+      addOpt('rest', '📚 כל שאר הטכניקות');
+      addOpt('all', 'הכל ביחד');
+      state.techCategories.forEach(function(c){ addOpt('cat:' + c.id, 'קטגוריה: ' + c.name + ' (' + (c.subject || 'כללי') + ')'); });
+      tdScope.value = tdo.scope;
+      var tdTitle = el('input', { type:'text', value: tdo.title || techDocDefaultTitle(tdo.scope), placeholder:'כותרת המסמך' });
+      var tdNotes = el('input', { type:'checkbox' }); tdNotes.checked = tdo.notes !== false;
+      tdScope.addEventListener('change', function(){ tdo.scope = tdScope.value; tdTitle.value = techDocDefaultTitle(tdScope.value); tdo.title = tdTitle.value; });
+      content = el('div', { class:'modal' }, [
+        el('h2', {}, ['הפקת מסמך טכניקות']),
+        el('div', { style:'font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:8px;' }, ['המסמך נבנה מהטכניקות, תתי-הקטגוריות וההערות שבדף, ומתעדכן בכל הפקה. קטגוריה = פס שחור, תת-קטגוריה = עמודה.']),
+        el('div', { class:'field' }, [el('label', {}, ['מה להפיק']), tdScope]),
+        el('div', { class:'field' }, [el('label', {}, ['כותרת']), tdTitle]),
+        el('label', { style:'display:flex;gap:8px;align-items:center;margin:8px 0;' }, [tdNotes, 'להציג הערות ליד כל טכניקה']),
+        el('div', { class:'modal-actions' }, [
+          el('button', { class:'btn-ghost', onclick:closeModal }, ['ביטול']),
+          el('button', { class:'btn-primary', onclick:function(){
+            tdo.scope = tdScope.value; tdo.title = tdTitle.value.trim() || techDocDefaultTitle(tdScope.value); tdo.notes = tdNotes.checked;
+            var o = { scope:tdo.scope, title:tdo.title, notes:tdo.notes };
+            closeModal(); openTechDoc(o);
+          } }, ['הפקת מסמך'])
+        ])
+      ]);
+    }
+
     else if (m.type === 'trialCheck'){
       var tGrp = state.groups.find(function(x){ return x.id === m.groupId; });
       var tRows = trialStudentsFor(m.groupId);
