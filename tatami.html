@@ -620,6 +620,20 @@
   .hub-fu-row{ display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #d6e3f3; }
   .hub-fu-name{ background:none; border:0; font:inherit; font-size:14px; font-weight:700; text-align:right; cursor:pointer; padding:0; }
   .unassigned-section .phone-cell, .unassigned-section .name-cell{ user-select:text; -webkit-user-select:text; cursor:text; }
+  .roi-top{ display:flex; flex-wrap:wrap; gap:14px 22px; align-items:flex-end; background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:6px 0 12px; }
+  .roi-lbl{ font-size:11.5px; color:var(--muted); font-weight:700; margin-bottom:3px; }
+  .roi-top-pick{ flex:1 1 280px; } .roi-pick{ width:100%; font-size:16px; font-weight:800; padding:9px 10px; border:1.5px solid var(--line); border-radius:10px; background:#fff; font-family:inherit; }
+  .roi-top-dates{ font-size:14.5px; font-weight:700; padding:9px 0; } .roi-top-cost input{ width:110px; font-size:16px; font-weight:800; padding:9px 10px; border:1.5px solid var(--line); border-radius:10px; font-family:inherit; }
+  .roi-bigs{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:0 0 8px; }
+  .roi-big{ background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; border-top:4px solid var(--line); }
+  .roi-big .l{ font-size:13px; color:var(--muted); font-weight:700; } .roi-big .v{ font-size:32px; font-weight:900; line-height:1.15; margin:2px 0; } .roi-big .s{ font-size:12.5px; color:var(--muted); }
+  .roi-big.good{ border-top-color:#2E7D32; } .roi-big.good .v{ color:#2E7D32; } .roi-big.bad{ border-top-color:var(--accent); } .roi-big.bad .v{ color:var(--accent); }
+  .roi-subs{ display:flex; flex-wrap:wrap; gap:6px 22px; font-size:13px; color:var(--muted); margin:2px 2px 12px; } .roi-subs b{ color:var(--ink); }
+  .roi-fold{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin:10px 0; } .roi-fold > summary{ cursor:pointer; font-weight:800; font-size:14.5px; }
+  .roi-privbody{ margin-top:10px; padding-top:8px; border-top:1px dashed var(--line); }
+  .roi-filters{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .roi-fulltoggle{ margin:6px 0 10px; }
+  @media (max-width:600px){ .roi-bigs{ grid-template-columns:1fr 1fr; gap:8px; } .roi-big{ padding:10px 12px; } .roi-big .v{ font-size:24px; } .roi-big .s{ font-size:11.5px; } .roi-top{ padding:12px; gap:10px 16px; } .roi-filters select,.roi-filters input{ flex:1 1 45%; } .roi-grid2{ grid-template-columns:1fr; } }
   .section-nav{ position:relative; }
   .activity-hub-wrap{ display:flex; align-items:stretch; }
   .activity-badge{ background:var(--accent); color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-inline-start:6px; font-weight:700; }
@@ -1222,7 +1236,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-23 20:40';
+  var APP_VERSION = '2026-12-24 11:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1588,8 +1602,8 @@
       if (saveDebounceTimer){ clearTimeout(saveDebounceTimer); saveDebounceTimer = null; pendingSaveSince = null; }
       if (!savingInFlight){ saveData(); }
     };
-    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden'){ if (state.hasUnsavedChanges){ diagLog('hide', 'האפליקציה הוסתרה כשיש שינויים שלא נשמרו' + (savingInFlight ? ' (שמירה באמצע)' : '')); } flushNow(); } });
-    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden'){ commitActiveField(); if (state.hasUnsavedChanges){ diagLog('hide', 'האפליקציה הוסתרה כשיש שינויים שלא נשמרו' + (savingInFlight ? ' (שמירה באמצע)' : '')); } flushNow(); } });
+    window.addEventListener('pagehide', function(){ commitActiveField(); flushNow(); });
     // coming back (or the connection returning) with something still unsaved: try again right away instead of waiting for the next tick
     var resumeSave = function(){
       if (!state.loaded || state.readOnly || !state.hasUnsavedChanges || state.saveBlocked || savingInFlight) return;
@@ -1876,6 +1890,33 @@
     bar.querySelector('.ub-text').textContent = '⚠ השינויים שלך עדיין לא נשמרו בגיליון (' + secs + ' שניות). השאר את האפליקציה פתוחה. סיבה: ' + why;
   }
   setInterval(unsavedBarTick, 2000);
+  // ---- typed-but-not-yet-committed fields ----
+  // Inline fields (notes, fees, costs…) save on "change", which only fires when focus leaves the field in the usual way.
+  // Clicking a menu in Safari, a background refresh, or the app being hidden could rebuild the page first and drop the text.
+  // So the active field is committed (a synthetic "change") before every re-render, before any click elsewhere, and when the app is hidden.
+  function isCommitField(t){
+    if (!t || !t.tagName) return false;
+    if (t.closest && t.closest('.modal')) return false;
+    if (t.tagName === 'TEXTAREA') return true;
+    return t.tagName === 'INPUT' && /^(text|search|tel|number|email|url)?$/.test(t.type || '') && t.id !== 'studentSearchBox' && t.id !== 'techSearchBox' && !(t.classList && t.classList.contains('roi-q'));
+  }
+  function commitActiveField(){
+    try{
+      var a = document.activeElement;
+      if (isCommitField(a) && a._lc !== undefined && a.value !== a._lc){
+        a._lc = a.value; a._done = a.value;
+        a.dispatchEvent(new Event('change', { bubbles:true }));
+      }
+    }catch(e){}
+  }
+  document.addEventListener('focusin', function(e){ if (isCommitField(e.target)){ e.target._lc = e.target.value; } }, true);
+  document.addEventListener('change', function(e){
+    var t = e.target; if (!t) return;
+    if (e.isTrusted && t._done !== undefined && t._done === t.value){ t._done = undefined; e.stopImmediatePropagation(); return; }   // already committed a moment ago
+    t._lc = t.value;
+  }, true);
+  document.addEventListener('mousedown', function(e){ if (e.target !== document.activeElement){ commitActiveField(); } }, true);
+  document.addEventListener('touchstart', function(e){ if (e.target !== document.activeElement){ commitActiveField(); } }, { capture:true, passive:true });
   var DIRTY_KEY = 'tatami-dirty-v1';
   function dirtyWrite(){
     try{
@@ -3777,6 +3818,7 @@
   }
 
   function render(){
+    commitActiveField();   // never rebuild the page over text that was typed but not committed
     roiCache = null;
     var pageScrollY = window.scrollY || document.documentElement.scrollTop || 0;
     var oldWraps = document.querySelectorAll('.table-wrap');
@@ -4842,25 +4884,22 @@
     var F = state.roiF = state.roiF || { status:'', age:'', q:'', sort:'rev' };
     var wrap = el('div', { class:'roi-dash' });
     wrap.appendChild(el('style', {}, ['.roi-dash .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;} .roi-dash .chip{padding:6px 14px;border-radius:18px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13.5px;} .roi-dash .chip.on{background:var(--ink,#222);color:#fff;border-color:var(--ink,#222);} .roi-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0;} .roi-kpi{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 12px;} .roi-kpi .l{font-size:11.5px;color:var(--muted);} .roi-kpi .v{font-size:21px;font-weight:800;} .roi-kpi .s{font-size:11.5px;color:var(--muted);} .roi-kpi.good .v{color:#2E7D32;} .roi-kpi.bad .v{color:var(--accent);} .roi-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:10px 0;} .roi-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;} .roi-card h4{margin:0 0 8px;font-size:14px;} .roi-funnel{display:flex;height:26px;border-radius:8px;overflow:hidden;background:#eee;} .roi-funnel div{display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700;min-width:0;} .roi-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12.5px;} .roi-tbl-scroll{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px;} .roi-tbl-scroll thead th{position:sticky;top:0;background:#f3f0ea;z-index:2;} .roi-tbl-scroll td,.roi-tbl-scroll th{white-space:nowrap;padding:6px 8px;} .roi-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;} .roi-filters select,.roi-filters input{padding:6px;}']));
-    // ---- campaign picker ----
-    var chips = el('div', { class:'chips' });
-    var mkChip = function(id, label){ chips.appendChild(el('button', { class:'chip' + (sel === id ? ' on' : ''), onclick:function(){ state.roiSel = id; render(); } }, [label])); };
-    state.campaigns.slice().sort(function(a, b){ return a.startDate < b.startDate ? 1 : -1; }).forEach(function(c){ mkChip(c.id, c.name); });
-    mkChip('all', 'כל הקמפיינים'); mkChip('none', 'ללא קמפיין (אורגני)');
-    wrap.appendChild(chips);
+    // ---- one header card: pick the campaign, see its dates, enter what was spent ----
+    var pickSel = el('select', { class:'roi-pick' }, state.campaigns.slice().sort(function(a, b){ return a.startDate < b.startDate ? 1 : -1; }).map(function(c){ return el('option', { value:c.id }, [c.name]); })
+      .concat([ el('option', { value:'all' }, ['כל הקמפיינים יחד']), el('option', { value:'none' }, ['ללא קמפיין (אורגני)']) ]));
+    pickSel.value = sel; pickSel.addEventListener('change', function(e){ state.roiSel = e.target.value; render(); });
     var leads = roiLeadsFor(sel);
-    // ---- header of the chosen campaign ----
     var cost = camp ? (Number(camp.cost) || 0) : (sel === 'all' ? totalSpentAllTime() : 0);
-    var title = camp ? camp.name : (sel === 'all' ? 'כל הקמפיינים יחד' : 'לידים ללא קמפיין');
-    var head = el('div', { style:'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;' }, [
-      el('div', {}, [ el('h3', { style:'margin:0;' }, [title]), camp ? el('div', { style:'font-size:12.5px;color:var(--muted);' }, [formatDateFull(camp.startDate) + (camp.endDate ? ' – ' + formatDateFull(camp.endDate) : ' – היום')]) : null ].filter(Boolean))
-    ]);
+    var topBits = [ el('div', { class:'roi-top-pick' }, [ el('div', { class:'roi-lbl' }, ['קמפיין']), pickSel ]) ];
+    topBits.push(el('div', { class:'roi-top-meta' }, [ el('div', { class:'roi-lbl' }, ['תקופה']), el('div', { class:'roi-top-dates' }, [ camp ? (formatDateFull(camp.startDate) + (camp.endDate ? ' – ' + formatDateFull(camp.endDate) : ' – היום')) : (sel === 'all' ? 'כל התקופות' : 'לידים שלא הגיעו מקמפיין') ]) ]));
     if (camp){
-      var ci = el('input', { type:'text', inputmode:'decimal', value:cost ? String(cost) : '', placeholder:'0', style:'width:90px;', title:'כמה שילמת על הקמפיין (Amount spent)' });
+      var ci = el('input', { type:'text', inputmode:'decimal', value:cost ? String(cost) : '', placeholder:'0', title:'כמה שילמת על הקמפיין (Amount spent)' });
       ci.addEventListener('change', function(e){ updateCampaign(camp.id, { cost: calcNum(e.target.value) || 0 }); render(); });
-      head.appendChild(el('label', { style:'font-size:13px;' }, ['הוצאה (₪): ', ci]));
+      topBits.push(el('div', { class:'roi-top-cost' }, [ el('div', { class:'roi-lbl' }, ['הוצאה (₪)']), ci ]));
+    } else if (sel === 'all'){
+      topBits.push(el('div', { class:'roi-top-cost' }, [ el('div', { class:'roi-lbl' }, ['הוצאה כוללת']), el('div', { class:'roi-top-dates' }, [fmtShekel(cost)]) ]));
     }
-    wrap.appendChild(head);
+    wrap.appendChild(el('div', { class:'roi-top' }, topBits));
     // ---- numbers ----
     var n = leads.length, joined = leads.filter(function(s){ return s.status === 'joined'; }), trial = leads.filter(function(s){ return s.status === 'trial'; });
     var priv = leads.filter(isPrivateLead), regular = leads.filter(function(s){ return !isPrivateLead(s); });
@@ -4869,16 +4908,17 @@
     var rev = parts.reduce(function(a, x){ return a + x.total; }, 0) + privAmt, months = parts.reduce(function(a, x){ return a + (x.months || 0); }, 0);
     var net = rev - cost;
     var kpi = function(l, v, s, cls){ return el('div', { class:'roi-kpi' + (cls ? ' ' + cls : '') }, [ el('div', { class:'l' }, [l]), el('div', { class:'v' }, [v]), s ? el('div', { class:'s' }, [s]) : null ].filter(Boolean)); };
-    wrap.appendChild(el('div', { class:'roi-kpis' }, [
-      kpi('הוצאה', fmtShekel(cost), cost ? '' : (sel === 'none' ? 'אורגני' : '⚠ לא הוזנה')),
-      kpi('לידים', String(n), n && cost ? fmtShekel(cost / n) + ' לליד' : ''),
-      kpi('בניסיון', String(trial.length), n ? Math.round(trial.length / n * 100) + '% מהלידים' : ''),
-      kpi('נרשמו כמנויים', String(joined.length), n ? Math.round(joined.length / n * 100) + '% המרה' : '', 'good'),
-      kpi('עלות לנרשם', joined.length && cost ? fmtShekel(cost / joined.length) : '—', ''),
-      kpi('חודשים ששולמו (לא פרטני)', String(months), ''),
-      kpi('פרטני', fmtShekel(privAmt), priv.length + ' לידים' + (camp && camp.privateRevenueDate ? ' · עודכן ' + formatDateFull(camp.privateRevenueDate) : '')),
-      kpi('תמורה', fmtShekel(rev), '', 'good'),
-      kpi('נטו', fmtShekel(net), cost ? 'ROI ' + Math.round(net / cost * 100) + '%' : '', net >= 0 ? 'good' : 'bad')
+    var kpiBig = function(l, v, sub, cls){ return el('div', { class:'roi-big' + (cls ? ' ' + cls : '') }, [ el('div', { class:'l' }, [l]), el('div', { class:'v' }, [v]), el('div', { class:'s' }, [sub || '\u00a0']) ]); };
+    wrap.appendChild(el('div', { class:'roi-bigs' }, [
+      kpiBig('לידים', String(n), n && cost ? fmtShekel(cost / n) + ' לליד' : (cost ? '' : (sel === 'none' ? 'אורגני' : '⚠ לא הוזנה הוצאה'))),
+      kpiBig('נרשמו כמנויים', String(joined.length), n ? Math.round(joined.length / n * 100) + '% המרה' + (joined.length && cost ? ' · ' + fmtShekel(cost / joined.length) + ' לנרשם' : '') : '', 'good'),
+      kpiBig('תמורה', fmtShekel(rev), months + ' חודשים ששולמו' + (privAmt ? ' + פרטני' : ''), 'good'),
+      kpiBig('נטו', fmtShekel(net), cost ? 'ROI ' + Math.round(net / cost * 100) + '%' : 'ללא הוצאה', net >= 0 ? 'good' : 'bad')
+    ]));
+    wrap.appendChild(el('div', { class:'roi-subs' }, [
+      el('span', {}, ['בניסיון: ', el('b', {}, [String(trial.length)])]),
+      el('span', {}, ['הוצאה: ', el('b', {}, [fmtShekel(cost)])]),
+      el('span', {}, ['פרטני: ', el('b', {}, [fmtShekel(privAmt)]), ' (' + priv.length + ' לידים)'])
     ]));
     // ---- funnel by status + age distribution + per-day ----
     var funnel = el('div', { class:'roi-funnel' }), leg = el('div', { class:'roi-leg' });
@@ -4912,12 +4952,14 @@
     } else {
       privCard.appendChild(el('div', { class:'fhint' }, [priv.length + ' לידים פרטני ללא קמפיין. הזנת סכום אפשרית רק בתוך קמפיין (בחר קמפיין למעלה).']));
     }
-    wrap.appendChild(privCard);
-    wrap.appendChild(el('div', { class:'roi-grid2' }, [
+    var roiGrid2 = (el('div', { class:'roi-grid2' }, [
       el('div', { class:'roi-card' }, [ el('h4', {}, ['מצב הלידים (לפי סטטוס)']), n ? funnel : el('div', { class:'fhint' }, ['אין לידים']), leg ]),
       el('div', { class:'roi-card' }, [ el('h4', {}, ['לפי קבוצת גיל']), ageRows.length ? el('table', { style:'width:100%;' }, [ el('thead', {}, [ el('tr', {}, ['גיל', 'לידים', 'נרשמו', 'תמורה'].map(function(t){ return el('th', {}, [t]); })) ]), el('tbody', {}, ageRows) ]) : el('div', { class:'fhint' }, ['אין נתונים']) ])
     ]));
-    wrap.appendChild(el('div', { class:'roi-card', style:'margin:10px 0;' }, [ renderLeadsPerDay(leads) ]));
+    wrap.appendChild(roiGrid2);
+    privCard.removeAttribute('style'); privCard.className = 'roi-privbody';
+    wrap.appendChild(el('details', Object.assign({ class:'roi-fold' }, state.roiPrivOpen ? { open:'open' } : {}), [ el('summary', { onclick:function(){ state.roiPrivOpen = !state.roiPrivOpen; } }, ['🎸 הכנסה מפרטני (מוזנת ידנית): ' + fmtShekel(privAmt) + ' · לחץ לעדכון']), privCard ]));
+    wrap.appendChild(el('details', Object.assign({ class:'roi-fold' }, state.roiDaysOpen ? { open:'open' } : {}), [ el('summary', { onclick:function(){ state.roiDaysOpen = !state.roiDaysOpen; } }, ['📅 לידים לפי ימים']), renderLeadsPerDay(leads) ]));
     // ---- the one table ----
     var qIn = el('input', { type:'text', placeholder:'חיפוש שם / טלפון…', value:F.q });
     qIn.classList.add('roi-q');
@@ -4939,7 +4981,7 @@
       if (F.sort === 'date') return (leadDateOf(b.s) || '') < (leadDateOf(a.s) || '') ? -1 : 1;
       return b.pt.total - a.pt.total || ((leadDateOf(a.s) || '') < (leadDateOf(b.s) || '') ? -1 : 1);
     });
-    wrap.appendChild(el('div', { class:'roi-filters' }, [ el('b', {}, ['👥 כל הלידים (' + shown.length + ')']), qIn, stSel, agSel, soSel ]));
+    wrap.appendChild(el('div', { class:'roi-filters' }, [ el('b', {}, ['👥 הלידים בקמפיין (' + shown.length + ')']), qIn, stSel, agSel, soSel ]));
     var th = ['שם', 'טלפון', 'נכנס כליד', 'קבוצת גיל', 'סטטוס', 'קבוצה', 'חודשים ששולמו', 'תשלום חודשי', 'תמורה', 'קמפיין'];
     var tb = el('tbody', {});
     shown.forEach(function(r){
@@ -5110,7 +5152,7 @@
       el('div',{},[
         el('h2',{},['לידים לניתוח ROI']),
         el('p',{style:'color:var(--muted);font-size:13px;margin:4px 0 0;'},[
-          'כל מי שסומן אי-פעם בעמודת "ליד" בטבלת קבוצה, כל מי שבפח הלידים, וכל מי שעדיין ללא שיוך לקבוצה — עם התאריך שבו נכנס למערכת לראשונה, לשימוש בהערכת אפקטיביות קמפיינים.'
+          'בחר קמפיין כדי לראות כמה לידים הביא, כמה נרשמו וכמה הכניס. מתחת יש רשימה מלאה של הלידים לעריכה.'
         ])
       ]),
       el('button',{class:'btn-primary', onclick:function(){ state.showCampaignAnalysis = !state.showCampaignAnalysis; render(); }},
@@ -5122,21 +5164,6 @@
     }
 
     var allLeads = getRoiLeads();
-    var filterBar = el('div',{class:'tech-filter-bar'});
-    filterBar.appendChild(el('span',{class:'tech-filter-label'},['סינון לפי סטטוס:']));
-    filterBar.appendChild(el('button',{
-      class:'tech-filter-pill'+(state.leadsStatusFilter===null?' active':''),
-      onclick:function(){ state.leadsStatusFilter=null; render(); }
-    },['הצג הכל ('+allLeads.length+')']));
-    STATUSES.forEach(function(st){
-      var count = allLeads.filter(function(s){return s.status===st.key;}).length;
-      filterBar.appendChild(el('button',{
-        class:'tech-filter-pill'+(state.leadsStatusFilter===st.key?' active':''),
-        onclick:function(){ state.leadsStatusFilter=st.key; render(); }
-      },[st.label+' ('+count+')']));
-    });
-    wrap.appendChild(filterBar);
-
     var noCamp = state.students.filter(function(x){ return x.isLead && isPrimaryLead(x) && x.leadSource !== 'none' && !leadCampaignOf(x); });
     if (noCamp.length){
       if (!state.campaigns.length){
@@ -5159,6 +5186,26 @@
         ]));
       }
     }
+
+    if (state.showCampaignAnalysis){
+      // the dashboard above already answers "how are the campaigns doing"; the long list of every lead ever stays one tap away
+      wrap.appendChild(el('button',{class:'btn-ghost roi-fulltoggle', onclick:function(){ state.leadsFullOpen = !state.leadsFullOpen; render(); }},[state.leadsFullOpen ? '▴ הסתר את רשימת כל הלידים' : '📋 הצג את רשימת כל הלידים (' + allLeads.length + ')']));
+      if (!state.leadsFullOpen){ return wrap; }
+    }
+    var filterBar = el('div',{class:'tech-filter-bar'});
+    filterBar.appendChild(el('span',{class:'tech-filter-label'},['סינון לפי סטטוס:']));
+    filterBar.appendChild(el('button',{
+      class:'tech-filter-pill'+(state.leadsStatusFilter===null?' active':''),
+      onclick:function(){ state.leadsStatusFilter=null; render(); }
+    },['הצג הכל ('+allLeads.length+')']));
+    STATUSES.forEach(function(st){
+      var count = allLeads.filter(function(s){return s.status===st.key;}).length;
+      filterBar.appendChild(el('button',{
+        class:'tech-filter-pill'+(state.leadsStatusFilter===st.key?' active':''),
+        onclick:function(){ state.leadsStatusFilter=st.key; render(); }
+      },[st.label+' ('+count+')']));
+    });
+    wrap.appendChild(filterBar);
 
     var leads = allLeads.filter(function(s){
       return state.leadsStatusFilter===null || s.status===state.leadsStatusFilter;
