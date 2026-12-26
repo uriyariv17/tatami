@@ -1272,7 +1272,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-26 20:30';
+  var APP_VERSION = '2026-12-26 21:10';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1859,6 +1859,7 @@
         var dirtyBack = (USE_SHEETS_BACKEND && state.storageOk && !loadCorrupt) ? dirtyRecover(rawValue) : 0;
         diagLog('load', 'נטען. מתאמנים: ' + state.students.length + (dirtyBack ? ', שוחזרו ' + dirtyBack + ' רשומות מהגיבוי המקומי' : ''));
         if (dirtyBack){ fixedAny = true; setTimeout(function(){ showToast('שוחזרו שינויים שלא הספיקו להישמר בפעם הקודמת.'); }, 600); }
+        try{ if (ensureYouthDiscount()){ fixedAny = true; } }catch(e){}
         if (fixedAny){ saveData(); }
         setTimeout(attRecover, 300);
       }
@@ -7296,6 +7297,15 @@
     (c.groups || []).forEach(function(g){ if (g.active === false || (g.forms || []).indexOf(fk) === -1) return; var k = payClassOfGroup(g); if (!seen[k]){ seen[k] = 1; out.push(k); } });
     return out;
   }
+  // adds (never replaces) the "first-time registration, 50% off" option to the registration form: a youth-only tick box that sends to its own payment page
+  var YOUTH_DISC_URL = 'https://secure.cardcom.solutions/EA/EA5/sLLIzi44w0a1klZHEtH4A/PaymentSP';
+  function ensureYouthDiscount(){
+    var r = state.forms.find(function(x){ return x.id === 'forms_cfg'; }); if (!r || !r.config || !r.config.forms || !r.config.forms.registration) return false;
+    var f = r.config.forms.registration; if (f.youthDiscount) return false;
+    var ids = (r.config.groups || []).filter(function(g){ return g.active !== false && (g.forms || []).indexOf('registration') !== -1 && /^\s*נוער/.test(g.name || ''); }).map(function(g){ return g.id; });
+    f.youthDiscount = { enabled:true, label:'נרשם בפעם הראשונה (הנחה של 50 אחוז)', url:YOUTH_DISC_URL, groupIds:ids };
+    return true;
+  }
   function groupsForForm(c, fk){ return (c.groups || []).filter(function(g){ return g.active !== false && (g.forms || []).indexOf(fk) !== -1; }); }
   function groupsBySection(list){
     var order = [], by = {};
@@ -8114,6 +8124,21 @@
         fField('טקסט פתיחה (לא חובה)', fArea(f.intro || '', function(v){ editForms(function(){ f.intro = v; }); }, 3), 'אפשר לכתוב {whatsapp} כדי להציג קישור לוואטסאפ שלך.'),
         fField('כיתוב כפתור השליחה', fInput(f.submitLabel || '', function(v){ editForms(function(){ f.submitLabel = v; }); }))
       ]),
+      fk === 'registration' ? (function(){
+        var yd = f.youthDiscount || (f.youthDiscount = { enabled:false, label:'נרשם בפעם הראשונה (הנחה של 50 אחוז)', url:'', groupIds:[] });
+        var kids = [
+          fSwitch('להציג בסוף הטופס את האפשרות "נרשם בפעם הראשונה"', !!yd.enabled, function(v){ editForms(function(){ yd.enabled = v; }); render(); }, 'האפשרות מופיעה רק למי שבחר באחת מקבוצות הנוער המסומנות למטה. מי שמסמן אותה מועבר לקישור התשלום שלה.')
+        ];
+        if (yd.enabled){
+          kids.push(fField('הטקסט ליד התיבה', fInput(yd.label || '', function(v){ editForms(function(){ yd.label = v; }); })));
+          kids.push(fField('קישור התשלום למי שסימן', fInput(yd.url || '', function(v){ editForms(function(){ yd.url = v; }); }, { dir:'ltr' }), validUrl(yd.url) ? 'נשמר.' : '⚠ חסר קישור תקין, בלעדיו האפשרות לא תוצג.'));
+          kids.push(el('div', { class:'fhint', style:'margin:6px 0 2px;font-weight:700;' }, ['באילו קבוצות האפשרות מופיעה:']));
+          groupsForForm(c, fk).forEach(function(g){
+            kids.push(fCheck(g.name, (yd.groupIds || []).indexOf(g.id) !== -1, function(v){ editForms(function(){ yd.groupIds = (yd.groupIds || []).filter(function(x){ return x !== g.id; }); if (v){ yd.groupIds.push(g.id); } }); }));
+          });
+        }
+        return panelCard('🎁', 'הנחת "נרשם בפעם הראשונה" (נוער)', 'תיבת סימון בסוף טופס ההרשמה, רק לנוער. אחרי שינוי צריך ללחוץ "פרסום".', kids);
+      })() : null,
       panelCard('🚦', 'האם הטופס פתוח?', null, [
         fSwitch('הטופס פתוח להרשמה', f.enabled !== false, function(v){ editForms(function(){ f.enabled = v; }); }, 'כשמכבים, מי שנכנס לקישור רואה "ההרשמה אינה זמינה כרגע" עם כפתור לוואטסאפ.')
       ]),
