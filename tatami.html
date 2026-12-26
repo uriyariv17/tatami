@@ -1272,7 +1272,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-26 21:10';
+  var APP_VERSION = '2026-12-26 21:40';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1860,6 +1860,7 @@
         diagLog('load', 'נטען. מתאמנים: ' + state.students.length + (dirtyBack ? ', שוחזרו ' + dirtyBack + ' רשומות מהגיבוי המקומי' : ''));
         if (dirtyBack){ fixedAny = true; setTimeout(function(){ showToast('שוחזרו שינויים שלא הספיקו להישמר בפעם הקודמת.'); }, 600); }
         try{ if (ensureYouthDiscount()){ fixedAny = true; } }catch(e){}
+        try{ if (ensureDaycareRule()){ fixedAny = true; } }catch(e){}
         if (fixedAny){ saveData(); }
         setTimeout(attRecover, 300);
       }
@@ -7304,6 +7305,28 @@
     var f = r.config.forms.registration; if (f.youthDiscount) return false;
     var ids = (r.config.groups || []).filter(function(g){ return g.active !== false && (g.forms || []).indexOf('registration') !== -1 && /^\s*נוער/.test(g.name || ''); }).map(function(g){ return g.id; });
     f.youthDiscount = { enabled:true, label:'נרשם בפעם הראשונה (הנחה של 50 אחוז)', url:YOUTH_DISC_URL, groupIds:ids };
+    return true;
+  }
+  // one-time, additive: the "is the child in an after-school program?" question is hidden when the parent says the child is in grade 4 or higher
+  function ensureDaycareRule(){
+    var r = state.forms.find(function(x){ return x.id === 'forms_cfg'; }); if (!r || !r.config || !r.config.forms) return false;
+    var cfg = r.config; cfg.flags = cfg.flags || {}; if (cfg.flags.daycareUpperRule) return false;
+    var UP = ['ד','ה','ו','ז','ח','ט','י','יא','יב'], changed = false;
+    ['registration', 'trial'].forEach(function(fk){
+      var f = cfg.forms[fk]; if (!f || !f.questions) return;
+      var qs = f.questions, dq = qs.filter(function(q){ return q.mapTo === 'daycare'; })[0], kq = qs.filter(function(q){ return q.mapTo === 'classGrade'; })[0];
+      if (!dq || !kq) return;
+      var upper = (kq.options || []).map(function(o){ return o.label; }).filter(function(l){ return UP.indexOf(String(l).replace(/\d+\s*$/, '').trim()) !== -1; });
+      if (!upper.length) return;
+      dq.showIf = dq.showIf || [];
+      if (!dq.showIf.some(function(c){ return c.q === kq.id; })){ dq.showIf.push({ q:kq.id, op:'notIn', values:upper }); changed = true; }
+      var tq = (kq.showIf || []).map(function(c){ return qs.filter(function(q){ return q.id === c.q; })[0]; }).filter(Boolean)[0];   // the age-tier question that decides whether a class number is asked
+      if (tq){
+        var tv = (tq.options || []).map(function(o){ return o.label; }).filter(function(l){ return /ד'|נוער/.test(l); });
+        if (tv.length && !dq.showIf.some(function(c){ return c.q === tq.id; })){ dq.showIf.push({ q:tq.id, op:'notIn', values:tv }); changed = true; }
+      }
+    });
+    cfg.flags.daycareUpperRule = 1;
     return true;
   }
   function groupsForForm(c, fk){ return (c.groups || []).filter(function(g){ return g.active !== false && (g.forms || []).indexOf(fk) !== -1; }); }
