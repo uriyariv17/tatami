@@ -663,6 +663,13 @@
     #tech-doc-overlay *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   }
 .tm-ctl{ gap:10px; } .tm-bigbtn{ flex:1; font-size:20px !important; padding:14px 10px !important; } .tm-stop{ border-color:#b00020 !important; color:#b00020 !important; } .tm-reccard{ border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; background:#fff; } .tm-rec-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; } .tm-rec-card{ display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; border:1px solid var(--line); border-radius:10px; padding:10px; background:#faf9f6; } .tm-rec-card.has{ border-color:#2E7D32; } .tm-rec-card.rec{ border-color:#b00020; background:#fff1f1; } .tm-rec-t{ flex:1 0 100%; font-weight:800; font-size:15px; } .tm-rec-s{ flex:1 0 100%; font-size:11.5px; color:var(--muted); line-height:1.4; margin-bottom:2px; }
+.res-view{ padding:18px 28px 60px; max-width:980px; margin:0 auto; } .res-bar{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 14px; } .res-bar input{ flex:1 1 160px; max-width:260px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  .res-cat{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin:10px 0; } .res-cat > summary{ cursor:pointer; font-weight:800; font-size:16px; }
+  .res-topic{ font-weight:700; color:var(--accent); font-size:13.5px; margin:12px 0 6px; border-bottom:1px dashed var(--line); padding-bottom:3px; }
+  .res-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; margin-top:6px; } .res-card{ border:1px solid var(--line); border-radius:10px; padding:9px 11px; background:#faf9f6; }
+  .res-top{ display:flex; align-items:center; gap:6px; } .res-title{ flex:1; font-weight:700; font-size:15px; color:#1a4fa0; text-decoration:none; overflow-wrap:anywhere; } a.res-title:hover{ text-decoration:underline; }
+  .res-dom{ font-size:11.5px; color:var(--muted); direction:ltr; text-align:right; margin-top:2px; } .res-note{ font-size:13px; color:#444; margin-top:5px; white-space:pre-line; line-height:1.45; }
+  @media (max-width:600px){ .res-view{ padding:12px 10px 50px; } }
   .section-nav{ position:relative; }
   .activity-hub-wrap{ display:flex; align-items:stretch; }
   .activity-badge{ background:var(--accent); color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-inline-start:6px; font-weight:700; }
@@ -1265,7 +1272,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-24 15:10';
+  var APP_VERSION = '2026-12-26 20:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1423,6 +1430,7 @@
     leadRevenueStatusFilter: null, // status key to filter the lead revenue breakdown by, or null for all
     selectedTechSubject: null, // which technique subject (e.g. היאבקות) is currently shown — set on first render
     activityLog: [],            // shared log of changes made (by anyone) — shown in the updates hub
+    resources: [],              // recommended sites / software: [{id, kind:'site'|'app', category, topic, title, url, note, createdAt}]
     forms: [],                  // [{id:'forms_cfg', config, publishedHash, publishedVersion, publishedAt}] — the questionnaires' definition (draft)
     formsTab: 'inbox',
     formsExpanded: {},
@@ -1825,7 +1833,7 @@
         state.activityLog = data.activityLog || [];
         state.tombstones = data.tombstones || [];
         state.lessons = data.lessons || [];
-        state.forms = data.forms || [];
+        state.forms = data.forms || []; state.resources = data.resources || [];
 
         var fixedAny = false;
         state.students.forEach(function(s){
@@ -1997,7 +2005,7 @@
   //  - when both sides changed the same record, the more recently changed one
   //    wins (every changed record is stamped with _m = time of change)
   // ---------------------------------------------------------------
-  var SYNC_ARRAYS = ['groups','students','techCategories','techSubCategories','techniques','campaigns','lessons','forms'];
+  var SYNC_ARRAYS = ['groups','students','techCategories','techSubCategories','techniques','campaigns','lessons','forms','resources'];
   var lastMergeStats = { resurrected: 0 };
   function stripM(o){ return JSON.stringify(o, function(k, v){ return k === '_m' ? undefined : v; }); }
   function idMapOf(arr){ var m = {}; (arr||[]).forEach(function(x){ if (x && x.id){ m[x.id] = x; } }); return m; }
@@ -2100,14 +2108,14 @@
     return {
       groups:state.groups, students:state.students,
       techCategories:state.techCategories, techSubCategories:state.techSubCategories, techniques:state.techniques,
-      campaigns:state.campaigns, yearArchives:state.yearArchives, lessons:state.lessons, forms:state.forms,
+      campaigns:state.campaigns, yearArchives:state.yearArchives, lessons:state.lessons, forms:state.forms, resources:state.resources,
       activityLog:state.activityLog, tombstones:state.tombstones
     };
   }
   function applyPayloadToState(p){
     state.groups = p.groups || []; state.students = p.students || [];
     state.techCategories = p.techCategories || []; state.techSubCategories = p.techSubCategories || [];
-    state.techniques = p.techniques || []; state.campaigns = p.campaigns || []; state.lessons = p.lessons || []; state.forms = p.forms || [];
+    state.techniques = p.techniques || []; state.campaigns = p.campaigns || []; state.lessons = p.lessons || []; state.forms = p.forms || []; state.resources = p.resources || [];
     state.yearArchives = p.yearArchives || []; state.activityLog = p.activityLog || [];
     state.tombstones = p.tombstones || [];
   }
@@ -2196,7 +2204,7 @@
     return JSON.stringify({
       groups:state.groups, students:state.students,
       techCategories:state.techCategories, techSubCategories:state.techSubCategories, techniques:state.techniques,
-      campaigns:state.campaigns, yearArchives:state.yearArchives, lessons:state.lessons, forms:state.forms
+      campaigns:state.campaigns, yearArchives:state.yearArchives, lessons:state.lessons, forms:state.forms, resources:state.resources
     });
   }
   function resetUndoHistory(){ undoStack = []; undoBaseline = serializeState(); activityBaseline = undoBaseline; }
@@ -2218,7 +2226,7 @@
     state.techniques = prev.techniques || [];
     state.campaigns = prev.campaigns || [];
     state.lessons = prev.lessons || [];
-    state.forms = prev.forms || [];
+    state.forms = prev.forms || []; state.resources = prev.resources || [];
     state.yearArchives = prev.yearArchives || [];
     undoBaseline = serializeState();
     scheduleSave(true);
@@ -3763,6 +3771,7 @@
         el('button',{class:'more-menu-item'+(state.view==='tenure'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='tenure'; render(); }},['⏱ משך לימוד ממוצע']),
         el('button',{class:'more-menu-item'+(state.view==='muni'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='muni'; render(); }},['🏛️ דוח לעירייה']),
         el('button',{class:'more-menu-item'+(state.view==='shirts'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='shirts'; render(); }},['👕 חולצות להביא השבוע ('+shirtsNeeded().length+')']),
+        el('button',{class:'more-menu-item'+(state.view==='resources'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='resources'; render(); }},['🔗 אתרים ותוכנות מומלצים ('+state.resources.length+')']),
         el('button',{class:'more-menu-item'+(state.view==='calc'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='calc'; render(); }},['🧮 מחשבון כדאיות עבודה']),
         el('button',{class:'more-menu-item'+(state.view==='followup'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='followup'; render(); }},['📞 לפנות אליהם ('+(function(){ followPrefs(); return followList().length; })()+')']),
         el('button',{class:'more-menu-item'+(state.view==='pastYears'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='pastYears'; render(); }},['📅 שנים קודמות ('+(state.yearArchives?state.yearArchives.length:0)+')']),
@@ -3817,6 +3826,7 @@
     } else if (state.view === 'archive'){
       main.appendChild(renderArchiveView());
     } else if (state.view === 'tenure'){ main.appendChild(renderTenureView());
+    } else if (state.view === 'resources'){ main.appendChild(renderResourcesView());
     } else if (state.view === 'muni'){ main.appendChild(renderMuniView()); } else if (state.view === 'shirts'){ main.appendChild(renderShirtsView()); } else if (state.view === 'calc'){ main.appendChild(renderCalcView()); } else if (state.view === 'followup'){ main.appendChild(renderFollowupView()); } else if (state.view === 'byStatus'){
       main.appendChild(renderByStatusView());
     } else if (state.view === 'pastYears'){
@@ -6766,6 +6776,7 @@
       techSubCategories: state.techSubCategories,
       lessons: state.lessons,
       forms: state.forms,
+      resources: state.resources,
       techniques: state.techniques,
       exportedAt: new Date().toISOString()
     }, null, 2);
@@ -6794,7 +6805,7 @@
         state.activityLog = data.activityLog || [];
         state.tombstones = data.tombstones || [];
         state.lessons = data.lessons || [];
-        state.forms = data.forms || [];
+        state.forms = data.forms || []; state.resources = data.resources || [];
     state.students.forEach(function(s){
       if (s.classGrade){ s.classGrade = normalizeClassGrade(s.classGrade); }
       if (s.status === 'new'){ s.status = 'follow'; }
@@ -9816,6 +9827,74 @@
     var pg = ov.querySelector('.td-page'); if (pg && sc < 1){ pg.style.zoom = String(sc); }
   }
 
+  // ---------- recommended sites & software ----------
+  function resDomain(u){ try{ return new URL(u).hostname.replace(/^www\./, ''); }catch(e){ return ''; } }
+  function resNormUrl(u){ u = String(u || '').trim(); if (!u) return ''; if (!/^[a-z][a-z0-9+.-]*:/i.test(u)){ u = 'https://' + u; } return u; }
+  function resSave(id, d){
+    var it = id ? state.resources.find(function(x){ return x.id === id; }) : null;
+    if (it){ for (var k in d){ it[k] = d[k]; } }
+    else { state.resources.push(Object.assign({ id: uid('res'), createdAt: Date.now() }, d)); }
+    scheduleSave();
+  }
+  function renderResourcesView(){
+    var wrap = el('div', { class:'res-view' });
+    var f = state.resFilter = state.resFilter || { kind:'all', q:'' };
+    wrap.appendChild(el('div', { class:'group-header' }, [
+      el('div', {}, [ el('h2', {}, ['🔗 אתרים ותוכנות מומלצים']), el('p', { style:'color:var(--muted);font-size:13px;margin:4px 0 0;' }, ['אוסף קישורים לפי קטגוריות ונושאים. לחץ על שם כדי לפתוח.']) ]),
+      el('button', { class:'tab-add', onclick:function(){ openModal({ type:'resEdit', id:null }); } }, ['➕ הוספת קישור'])
+    ]));
+    var bar = el('div', { class:'res-bar' });
+    [['all','הכל'],['site','🌐 אתרים'],['app','💻 תוכנות']].forEach(function(k){
+      bar.appendChild(el('button', { class:'tech-filter-btn' + (f.kind === k[0] ? ' active' : ''), onclick:function(){ f.kind = k[0]; render(); } }, [k[1]]));
+    });
+    var q = el('input', { type:'text', placeholder:'חיפוש…', value:f.q || '' });
+    q.addEventListener('input', function(e){ f.q = e.target.value; clearTimeout(q._t); q._t = setTimeout(render, 250); });
+    bar.appendChild(q);
+    wrap.appendChild(bar);
+    var term = (f.q || '').trim().toLowerCase();
+    var list = state.resources.filter(function(r){
+      if (f.kind !== 'all' && (r.kind || 'site') !== f.kind) return false;
+      if (term && ((r.title || '') + ' ' + (r.note || '') + ' ' + (r.category || '') + ' ' + (r.topic || '') + ' ' + (r.url || '')).toLowerCase().indexOf(term) === -1) return false;
+      return true;
+    });
+    if (!state.resources.length){
+      wrap.appendChild(el('p', { class:'lesson-empty' }, ['עדיין אין קישורים. לחץ "➕ הוספת קישור", בחר קטגוריה (למשל "שיווק" או "עריכת וידאו") ונושא, והדבק את הכתובת.']));
+      return wrap;
+    }
+    if (!list.length){ wrap.appendChild(el('p', { class:'lesson-empty' }, ['לא נמצאו קישורים.'])); return wrap; }
+    var cats = [];
+    list.forEach(function(r){ var c = (r.category || '').trim() || 'כללי'; if (cats.indexOf(c) === -1) cats.push(c); });
+    cats.sort(function(a, b){ return a.localeCompare(b, 'he'); });
+    cats.forEach(function(c){
+      var inCat = list.filter(function(r){ return ((r.category || '').trim() || 'כללי') === c; });
+      var key = 'res:' + c;
+      state.resClosed = state.resClosed || {};
+      var det = el('details', Object.assign({ class:'res-cat' }, state.resClosed[key] ? {} : { open:'open' }), [ el('summary', { onclick:function(){ state.resClosed[key] = !state.resClosed[key]; } }, [c + ' (' + inCat.length + ')']) ]);
+      var topics = [];
+      inCat.forEach(function(r){ var t = (r.topic || '').trim(); if (topics.indexOf(t) === -1) topics.push(t); });
+      topics.sort(function(a, b){ if (!a) return 1; if (!b) return -1; return a.localeCompare(b, 'he'); });
+      topics.forEach(function(t){
+        if (t || topics.length > 1){ det.appendChild(el('div', { class:'res-topic' }, [t || 'ללא נושא'])); }
+        var grid = el('div', { class:'res-grid' });
+        inCat.filter(function(r){ return (r.topic || '').trim() === t; }).sort(function(a, b){ return (a.title || '').localeCompare(b.title || '', 'he'); }).forEach(function(r){
+          var dom = resDomain(r.url);
+          grid.appendChild(el('div', { class:'res-card' }, [
+            el('div', { class:'res-top' }, [
+              el('span', { class:'res-kind' }, [(r.kind === 'app') ? '💻' : '🌐']),
+              r.url ? el('a', { href:resNormUrl(r.url), target:'_blank', rel:'noopener noreferrer', class:'res-title' }, [r.title || dom || r.url]) : el('span', { class:'res-title' }, [r.title || '(ללא שם)']),
+              el('button', { class:'icon-btn', title:'עריכה', onclick:function(){ openModal({ type:'resEdit', id:r.id }); } }, ['✎'])
+            ]),
+            dom ? el('div', { class:'res-dom' }, [dom]) : null,
+            r.note ? el('div', { class:'res-note' }, [r.note]) : null
+          ].filter(Boolean)));
+        });
+        det.appendChild(grid);
+      });
+      wrap.appendChild(det);
+    });
+    return wrap;
+  }
+
   function renderTechniquesSection(app){
     var header = el('header',{},[
       el('div',{class:'brand'},[
@@ -10390,6 +10469,39 @@
       ]);
     }
 
+    else if (m.type === 'resEdit'){
+      var rIt = m.id ? state.resources.find(function(x){ return x.id === m.id; }) : null;
+      var rd = rIt || { kind:'site', category:'', topic:'', title:'', url:'', note:'' };
+      var uniq = function(key){ var a = []; state.resources.forEach(function(r){ var v = (r[key] || '').trim(); if (v && a.indexOf(v) === -1) a.push(v); }); return a; };
+      var dlC = el('datalist', { id:'resCatList' }, uniq('category').map(function(v){ return el('option', { value:v }); }));
+      var dlT = el('datalist', { id:'resTopicList' }, uniq('topic').map(function(v){ return el('option', { value:v }); }));
+      var kindSel = el('select', {}, [ el('option', { value:'site' }, ['🌐 אתר']), el('option', { value:'app' }, ['💻 תוכנה / אפליקציה']) ]); kindSel.value = rd.kind || 'site';
+      var catIn = el('input', { type:'text', value:rd.category || '', placeholder:'למשל: שיווק, עריכת וידאו, ניהול', list:'resCatList' });
+      var topIn = el('input', { type:'text', value:rd.topic || '', placeholder:'נושא (לא חובה), למשל: פרסום בפייסבוק', list:'resTopicList' });
+      var titIn = el('input', { type:'text', value:rd.title || '', placeholder:'שם' });
+      var urlIn = el('input', { type:'text', dir:'ltr', value:rd.url || '', placeholder:'https://…' });
+      var noteIn = el('textarea', { rows:'3', placeholder:'למה זה מומלץ, איך משתמשים…' }); noteIn.value = rd.note || '';
+      var rErr = el('div', { class:'error-text' }, ['']);
+      var acts = [ el('button', { class:'btn-ghost', onclick:closeModal }, ['ביטול']) ];
+      if (rIt){ acts.unshift(el('button', { class:'btn-ghost', style:'color:#b00020;', onclick:function(){ var id = rIt.id; closeModal(); openConfirm('למחוק את "' + (rIt.title || 'הקישור') + '"?', function(){ state.resources = state.resources.filter(function(x){ return x.id !== id; }); scheduleSave(); render(); }, 'מחיקה'); } }, ['🗑 מחיקה'])); }
+      acts.push(el('button', { class:'btn-primary', onclick:function(){
+        var url = resNormUrl(urlIn.value), title = titIn.value.trim();
+        if (!title && !url){ rErr.textContent = 'כתוב שם או הדבק קישור.'; return; }
+        if (!title){ title = resDomain(url) || url; }
+        resSave(rIt ? rIt.id : null, { kind:kindSel.value, category:catIn.value.trim(), topic:topIn.value.trim(), title:title, url:url, note:noteIn.value.trim() });
+        closeModal(); render();
+      } }, ['שמירה']));
+      content = el('div', { class:'modal' }, [
+        el('h2', {}, [rIt ? 'עריכת קישור' : 'הוספת קישור']), dlC, dlT,
+        el('div', { class:'field' }, [el('label', {}, ['סוג']), kindSel]),
+        el('div', { class:'field' }, [el('label', {}, ['קטגוריה']), catIn]),
+        el('div', { class:'field' }, [el('label', {}, ['נושא']), topIn]),
+        el('div', { class:'field' }, [el('label', {}, ['שם']), titIn]),
+        el('div', { class:'field' }, [el('label', {}, ['קישור']), urlIn]),
+        el('div', { class:'field' }, [el('label', {}, ['הערה']), noteIn]),
+        rErr, el('div', { class:'modal-actions' }, acts)
+      ]);
+    }
     else if (m.type === 'trialCheck'){
       var tGrp = state.groups.find(function(x){ return x.id === m.groupId; });
       var tRows = trialStudentsFor(m.groupId);
