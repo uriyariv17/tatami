@@ -1272,7 +1272,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-26 21:40';
+  var APP_VERSION = '2026-12-27 10:00';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1872,7 +1872,7 @@
     setTimeout(maybeCheckInbox, 1500);
     if (state.storageOk){ state.lastSavedAt = Date.now(); } // confirms a healthy connection right on load, not just after your first change
     lastRefreshTime = Date.now();
-    if (state.groups.length && !state.selectedGroupId){ state.selectedGroupId = state.groups[0].id; }
+    if (liveGroups().length && !state.selectedGroupId){ state.selectedGroupId = liveGroups()[0].id; }
     if (state.techCategories.length && !state.selectedCategoryId){ state.selectedCategoryId = state.techCategories[0].id; }
 
     if (!state.groups.length && !state.students.length){
@@ -2566,7 +2566,7 @@
     if (state.saveBlocked && state.saveBlocked.type === 'corrupt'){ state.saveBlocked = null; }
     lastKnownServerContent = null;  // a restore replaces the sheet's content outright (no merging with what is there)
     knownServerVersion = null;
-    state.selectedGroupId = state.groups.length ? state.groups[0].id : null;
+    state.selectedGroupId = liveGroups().length ? liveGroups()[0].id : null;
     state.modal = null;
     scheduleSave();
     showToast('הגרסה שוחזרה ונשמרת לגיליון.');
@@ -2752,7 +2752,7 @@
     });
     state.techCategories.forEach(function(c){ if (!c.subject){ c.subject = 'היאבקות'; } });
     state.modal = null;
-    if (state.groups.length && !state.selectedGroupId){ state.selectedGroupId = state.groups[0].id; }
+    if (liveGroups().length && !state.selectedGroupId){ state.selectedGroupId = liveGroups()[0].id; }
     scheduleSave();
     showToast('הנתונים שוחזרו מהגיבוי המקומי בדפדפן.');
   }
@@ -2791,17 +2791,83 @@
     var g = state.groups.find(function(x){return x.id===id;});
     if (g){ g.name = name; g.days = days || []; delete g.day; scheduleSave(); }
   }
+  function liveGroups(){ return state.groups.filter(function(g){ return !g.archived; }); }
   function deleteGroup(id){
+    var g0 = state.groups.find(function(x){return x.id===id;});
     var count = state.students.filter(function(s){return s.groupId===id && !s.archived;}).length;
-    var msg = count > 0
-      ? 'הקבוצה כוללת '+count+' מתאמנים. מחיקת הקבוצה תעביר אותם לארכיון (ההיסטוריה שלהם, כולל תשלומים, תישמר). להמשיך?'
-      : 'למחוק את הקבוצה?';
+    var msg = 'הקבוצה "'+(g0?g0.name:'')+'" תעבור לארכיון הקבוצות'+(count > 0 ? (' ביחד עם '+count+' המתאמנים שלה') : '')+'. כל הנתונים נשמרים (נוכחות, תשלומים, הערות, מפגשים), אפשר לצפות בהם, לראות סטטיסטיקות ולשחזר בכל רגע. להמשיך?';
     openConfirm(msg, function(){
-      state.groups = state.groups.filter(function(x){return x.id!==id;});
-      state.students.forEach(function(s){ if (s.groupId===id){ s.archived = true; } });
-      if (state.selectedGroupId === id){ state.selectedGroupId = state.groups.length ? state.groups[0].id : null; }
+      if (g0){ g0.archived = true; g0.archivedDate = todayISO(); }
+      state.students.forEach(function(s){ if (s.groupId===id && !s.archived){ s.archived = true; s.archivedWithGroup = true; } });
+      if (state.selectedGroupId === id){ var lg = liveGroups(); state.selectedGroupId = lg.length ? lg[0].id : null; }
       scheduleSave();
-    }, 'מחיקה');
+      showToast('הקבוצה הועברה לארכיון. אפשר למצוא אותה ב"⋮ עוד פעולות" ← "קבוצות בארכיון".');
+    }, 'העברה לארכיון');
+  }
+  function restoreGroup(id){
+    var g = state.groups.find(function(x){return x.id===id;}); if (!g) return;
+    delete g.archived; delete g.archivedDate;
+    state.students.forEach(function(s){ if (s.groupId===id && s.archivedWithGroup){ s.archived = false; delete s.archivedWithGroup; } });
+    state.selectedGroupId = id; state.view = 'group';
+    scheduleSave();
+    showToast('הקבוצה "'+g.name+'" שוחזרה עם המתאמנים שלה.');
+  }
+  function hardDeleteGroup(id){
+    var g = state.groups.find(function(x){return x.id===id;}); if (!g) return;
+    openConfirm('מחיקה סופית של הקבוצה "'+g.name+'": הקבוצה, המפגשים וההערות שלה יימחקו לצמיתות. המתאמנים שלה נשארים בארכיון התלמידים עם ההיסטוריה שלהם. להמשיך?', function(){
+      state.groups = state.groups.filter(function(x){return x.id!==id;});
+      scheduleSave();
+    }, 'מחיקה סופית');
+  }
+  function renderGroupArchiveView(){
+    var wrap = el('div',{class:'archive-wrap'});
+    var ags = state.groups.filter(function(g){ return g.archived; });
+    wrap.appendChild(el('div',{class:'section-head'},[ el('h2',{},['🗂 קבוצות בארכיון']) ]));
+    if (!ags.length){
+      wrap.appendChild(el('p',{style:'color:var(--muted);font-size:14px;'},['אין קבוצות בארכיון. כשתמחק קבוצה היא תעבור לכאן עם כל הנתונים שלה.']));
+      return wrap;
+    }
+    var rows = ags.map(function(g){
+      var kids = state.students.filter(function(s){ return s.groupId===g.id && !s.trashed; });
+      var sessions = (g.sessions||[]).length, marks = 0, paid = 0, joined = 0, out = 0;
+      kids.forEach(function(s){
+        marks += (s.attendance||[]).length;
+        (s.monthlyPayments||[]).forEach(function(p){ if (p==='paid') paid++; });
+        if (s.status==='joined') joined++; if (s.status==='out') out++;
+      });
+      var rate = (sessions && kids.length) ? Math.round(100*marks/(sessions*kids.length)) : null;
+      return { g:g, kids:kids, sessions:sessions, marks:marks, paid:paid, joined:joined, out:out, rate:rate };
+    });
+    var tot = rows.reduce(function(a,r){ a.kids+=r.kids.length; a.sessions+=r.sessions; a.marks+=r.marks; a.paid+=r.paid; return a; }, {kids:0,sessions:0,marks:0,paid:0});
+    function card(label,val){ return el('div',{class:'campaign-summary-item'},[ el('div',{class:'campaign-summary-label'},[label]), el('div',{class:'campaign-summary-value'},[String(val)]) ]); }
+    wrap.appendChild(el('div',{class:'campaign-summary'},[ card('קבוצות בארכיון', rows.length), card('מתאמנים בהן', tot.kids), card('מפגשים שהתקיימו', tot.sessions), card('סימוני נוכחות', tot.marks), card('חודשים ששולמו', tot.paid) ]));
+    rows.forEach(function(r){
+      var g = r.g, open = !!(state.gaOpen && state.gaOpen[g.id]);
+      var box = el('div',{class:'archive-card'});
+      box.appendChild(el('div',{class:'archive-card-head'},[
+        el('div',{},[
+          el('div',{class:'archive-name'},[g.name]),
+          el('div',{class:'archive-meta'},[ (groupDays(g).join(' + ') || 'ללא יום')+' · הועברה לארכיון '+(g.archivedDate ? formatDateFull(g.archivedDate) : '') ])
+        ]),
+        el('div',{class:'actions'},[
+          el('button',{class:'btn-ghost', onclick:function(){ state.gaOpen = state.gaOpen || {}; state.gaOpen[g.id] = !open; render(); }},[open ? 'הסתר פירוט' : '📊 פירוט וסטטיסטיקה']),
+          el('button',{class:'btn-ghost', onclick:function(){ restoreGroup(g.id); }},['↩ שחזור קבוצה']),
+          el('button',{class:'btn-text danger', onclick:function(){ hardDeleteGroup(g.id); }},['מחיקה סופית'])
+        ])
+      ]));
+      box.appendChild(el('div',{class:'campaign-summary'},[ card('מתאמנים', r.kids.length), card('מנויים / עזבו', r.joined+' / '+r.out), card('מפגשים', r.sessions), card('נוכחות ממוצעת', r.rate===null ? '—' : r.rate+'%'), card('חודשים ששולמו', r.paid) ]));
+      if (g.note){ box.appendChild(el('div',{class:'fhint'},['📌 הערת קבוצה: '+g.note])); }
+      if (open){
+        var tb = el('tbody',{}, r.kids.slice().sort(function(a,b){ return a.name.localeCompare(b.name,'he'); }).map(function(s){
+          var st = statusInfo(s.status), pd = (s.monthlyPayments||[]).filter(function(p){return p==='paid';}).length;
+          return el('tr',{},[ el('td',{},[s.name]), el('td',{},[st.label]), el('td',{},[s.classGrade||'']), el('td',{},[String((s.attendance||[]).length)]), el('td',{},[String(pd)]), el('td',{},[s.note||'']) ]);
+        }));
+        box.appendChild(el('table',{class:'student-table'},[ el('thead',{},[ el('tr',{},['שם','סטטוס','כיתה','נוכחויות','חודשים ששולמו','הערה'].map(function(h){ return el('th',{},[h]); })) ]), tb ]));
+        if (!r.kids.length){ box.appendChild(el('div',{class:'fhint'},['אין מתאמנים בקבוצה.'])); }
+      }
+      wrap.appendChild(box);
+    });
+    return wrap;
   }
   function buildYearCsv(students, groups){
     var headers = ['שם','טלפון','סטטוס','קבוצה','כיתה','מס\' חיוב','מידת חולצה','צהרון','מגדר','תאריך הצטרפות','תאריך עזיבה','הערה','נוכחות (תאריכים)','תשלומים (12 חודשים)'];
@@ -3287,18 +3353,19 @@
   function restoreStudent(id){
     var s = state.students.find(function(x){return x.id===id;});
     if (!s) return;
-    var groupStillExists = state.groups.some(function(g){ return g.id===s.groupId; });
+    var groupStillExists = liveGroups().some(function(g){ return g.id===s.groupId; });
     if (!groupStillExists){
-      if (!state.groups.length){
-        showToast('לא ניתן לשחזר: אין כרגע אף קבוצה. צור קבוצה קודם.');
+      if (!liveGroups().length){
+        showToast('לא ניתן לשחזר: אין כרגע אף קבוצה פעילה. צור קבוצה או שחזר את הקבוצה המקורית.');
         return;
       }
-      s.groupId = state.groups[0].id;
+      s.groupId = liveGroups()[0].id;
+      delete s.archivedWithGroup;
       s.archived = false;
       state.view = 'group';
       state.selectedGroupId = s.groupId;
       scheduleSave();
-      showToast('"'+s.name+'" שוחזר, ושויך לקבוצה "'+state.groups[0].name+'" (הקבוצה המקורית שלו נמחקה).');
+      showToast('"'+s.name+'" שוחזר, ושויך לקבוצה "'+liveGroups()[0].name+'" (הקבוצה המקורית שלו בארכיון או נמחקה).');
       return;
     }
     s.archived = false;
@@ -3769,6 +3836,7 @@
         el('button',{class:'more-menu-item'+(state.view==='advanced'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='advanced'; render(); }},['★ מועמדים למתקדמים ('+advancedCount+')']),
         el('button',{class:'more-menu-item'+(state.view==='leads'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='leads'; render(); }},['📈 לידים לניתוח ROI ('+leadsCount+')']),
         el('button',{class:'more-menu-item'+(state.view==='archive'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='archive'; render(); }},['🗄 ארכיון ('+archivedCount+')']),
+        el('button',{class:'more-menu-item'+(state.view==='groupArchive'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='groupArchive'; render(); }},['🗂 קבוצות בארכיון ('+state.groups.filter(function(g){return g.archived;}).length+')']),
         el('button',{class:'more-menu-item'+(state.view==='byStatus'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='byStatus'; render(); }},['📋 כל התלמידים לפי סטטוס']),
         el('button',{class:'more-menu-item'+(state.view==='tenure'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='tenure'; render(); }},['⏱ משך לימוד ממוצע']),
         el('button',{class:'more-menu-item'+(state.view==='muni'?' active':''), onclick:function(){ state.showMoreActions=false; state.view='muni'; render(); }},['🏛️ דוח לעירייה']),
@@ -3835,14 +3903,16 @@
       main.appendChild(renderPastYearsView());
     } else if (state.view === 'trash'){
       main.appendChild(renderTrashView());
-    } else if (!state.groups.length){
+    } else if (state.view === 'groupArchive'){
+      main.appendChild(renderGroupArchiveView());
+    } else if (!liveGroups().length){
       main.appendChild(el('div',{class:'empty-state'},[
         el('h2',{},['עדיין אין קבוצות']),
         el('p',{},['קבוצה מייצגת יום/שעת אימון קבועים — למשל "שני-רביעי 18:00". צור קבוצה כדי להתחיל להוסיף מתאמנים ולסמן נוכחות.']),
         el('button',{class:'btn-primary', onclick:function(){ openModal({type:'addGroup'}); }},['יצירת קבוצה ראשונה'])
       ]));
     } else {
-      var group = state.groups.find(function(g){return g.id===state.selectedGroupId;}) || state.groups[0];
+      var group = liveGroups().find(function(g){return g.id===state.selectedGroupId;}) || liveGroups()[0];
       main.appendChild(renderGroup(group));
     }
 
@@ -4108,7 +4178,7 @@
       }));
       statusSel.addEventListener('change', function(e){ updateStudent(s.id, {status:e.target.value}); });
 
-      var assignSelect = el('select',{}, [el('option',{value:''},['בחר קבוצה…'])].concat(state.groups.map(function(g){
+      var assignSelect = el('select',{}, [el('option',{value:''},['בחר קבוצה…'])].concat(liveGroups().map(function(g){
         return el('option',{value:g.id},[g.name]);
       })));
       var assignBtn = el('button',{class:'btn-ghost', style:'font-size:12px;padding:5px 10px;', onclick:function(){
@@ -4145,7 +4215,7 @@
     WEEK_DAYS.forEach(function(d){ byDay[d] = []; });
     var noDay = [];
 
-    state.groups.forEach(function(g){
+    liveGroups().forEach(function(g){
       var days = groupDays(g);
       if (days.length){
         days.forEach(function(d){ if (byDay[d]) byDay[d].push(g); });
@@ -4214,7 +4284,7 @@
   var HEB_WD = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
   function attPdfCollect(o){
     var out = [], skipped = [];
-    state.groups.forEach(function(g){
+    liveGroups().forEach(function(g){
       if (!o.groups[g.id]) return;
       var dates = (g.sessions || []).filter(function(d){ return d >= o.from && d <= o.to; }).sort();
       var studs = state.students.filter(function(x){ return x.groupId === g.id && !x.trashed && !x.archived && o.statuses[x.status]; }).sort(function(a, b){ return a.name.localeCompare(b.name, 'he'); });
@@ -5077,7 +5147,7 @@
       el('div',{class:'roi-cfg-grid'},[ rcIn('w1','פעם בשבוע (₪ לחודש)'), rcIn('w2','פעמיים בשבוע (₪ לחודש)'), rcIn('w3','3 פעמים בשבוע (₪ לחודש)'), rcIn('shirt','חולצה, חד-פעמי (₪)') ]),
       el('div',{class:'fhint'},['המחירים האלה הם ברירת המחדל. אם יש מחיר אמיתי לקבוצה, רשום אותו בחלונית שמתחת, והוא יחליף אותם.'])
     ].filter(Boolean)));
-    var gp = state.groups.slice().sort(function(a, b){ return a.name.localeCompare(b.name, 'he'); });
+    var gp = liveGroups().sort(function(a, b){ return a.name.localeCompare(b.name, 'he'); });
     var gpBody = el('tbody',{}, gp.map(function(g){
       var info = groupPriceInfo(g), inp = el('input',{type:'text', inputmode:'decimal', class:'roi-gprice', value:Number(g.monthlyPrice) > 0 ? String(g.monthlyPrice) : '', placeholder:String(info.source === 'manual' ? info.def : info.price), 'data-gid':g.id});
       inp.addEventListener('change', function(e){ g.monthlyPrice = e.target.value === '' ? '' : calcNum(e.target.value); scheduleSave(); });
@@ -6049,7 +6119,7 @@
     // 3) groups -> the template's group sheets
     var kids = [];
     cfg.sheets.forEach(function(sh, i){
-      var gsel = fSelect([{ key:'', label:'— לא בשימוש —' }].concat(state.groups.map(function(g){ return { key:g.id, label:g.name }; })), sh.gid, function(v){ sh.gid = v; var g = state.groups.find(function(x){ return x.id === v; }); sh.name = g ? g.name : ''; muniSave(); M.preview = null; render(); });
+      var gsel = fSelect([{ key:'', label:'— לא בשימוש —' }].concat(liveGroups().map(function(g){ return { key:g.id, label:g.name }; })), sh.gid, function(v){ sh.gid = v; var g = state.groups.find(function(x){ return x.id === v; }); sh.name = g ? g.name : ''; muniSave(); M.preview = null; render(); });
       var nameIn = el('input', { type:'text', class:'muni-in', value:sh.name || '', placeholder:'שם הקבוצה בטופס', 'data-k':'gname' + i }); nameIn.addEventListener('change', function(e){ sh.name = e.target.value; muniSave(); M.preview = null; });
       var priceIn = el('input', { type:'text', inputmode:'decimal', class:'muni-in muni-price', value:sh.gid && cfg.prices[sh.gid] != null ? cfg.prices[sh.gid] : '', placeholder:'₪ לחודש', 'data-k':'price' + i }); priceIn.addEventListener('change', function(e){ cfg.prices[sh.gid] = e.target.value; muniSave(); M.preview = null; });
       var yn = function(key){ return fSelect([{ key:'לא', label:'לא' }, { key:'כן', label:'כן' }], sh[key], function(v){ sh[key] = v; muniSave(); M.preview = null; }); };
@@ -6427,7 +6497,7 @@
     function candidateRow(s, st){
       var g = state.groups.find(function(x){return x.id===s.groupId;});
       var tgtSel = el('select',{class:'status-select-inline adv-target-select'}, [ el('option',{value:''},['— לא נקבעה —']) ].concat(
-        state.groups.map(function(gr){
+        liveGroups().map(function(gr){
           var o = el('option',{value:gr.id},[gr.name]);
           if (gr.id === s.advGroupId){ o.setAttribute('selected','selected'); }
           return o;
@@ -6701,7 +6771,7 @@
       if (line.indexOf('###') === 0){
         var groupName = line.replace(/^#+\s*/,'').trim();
         if (!groupName) return;
-        var existing = state.groups.find(function(g){ return g.name === groupName; });
+        var existing = liveGroups().find(function(g){ return g.name === groupName; });
         if (existing){
           currentGroupId = existing.id;
         } else {
@@ -8790,7 +8860,7 @@
           fCheck('', e.include, function(v){ e.include = v; render(); }),
           el('span', { class:'ft-label' }, [e.label]),
           el('span', {}, ['←']),
-          fSelect([{ key:'', label:'— בחר קבוצה בטטאמי —' }].concat(state.groups.map(function(g){ return { key:g.id, label:g.name }; })), e.tatamiId, function(v){ e.tatamiId = v; if (v){ e.include = true; e.dup = false; } refreshTransferDuplicates(m); render(); }, { class:'ft-select' }),
+          fSelect([{ key:'', label:'— בחר קבוצה בטטאמי —' }].concat(liveGroups().map(function(g){ return { key:g.id, label:g.name }; })), e.tatamiId, function(v){ e.tatamiId = v; if (v){ e.include = true; e.dup = false; } refreshTransferDuplicates(m); render(); }, { class:'ft-select' }),
           e.dup ? el('span', { class:'ft-dup' }, ['כבר קיים/ת בקבוצה'+(e.include ? '' : ' — לא יתווסף')]) : null
         ]));
       });
@@ -9469,7 +9539,7 @@
 
   function renderLessonsView(){
     var wrap = el('div',{class:'lessons-view'});
-    if (!state.groups.length){
+    if (!liveGroups().length){
       wrap.appendChild(el('p',{class:'lesson-empty', style:'padding:30px;text-align:center;'},['אין עדיין קבוצות. צור קבוצה בלשונית "ניהול מתאמנים" כדי לנהל לה יומן שיעורים.']));
       return wrap;
     }
@@ -10403,7 +10473,7 @@
         el('div',{class:'field'},[el('label',{},['ימי אימון (אפשר לבחור כמה, אם הקבוצה נפגשת כמה פעמים בשבוע)']), rDaysField]),
         el('div',{class:'field'},[el('label',{},['שם הקבוצה']), rInput]),
         el('div',{class:'modal-actions'},[
-          el('button',{class:'btn-text danger', onclick:function(){ closeModal(); deleteGroup(m.groupId); }},['מחיקת קבוצה']),
+          el('button',{class:'btn-text danger', onclick:function(){ closeModal(); deleteGroup(m.groupId); }},['העברת הקבוצה לארכיון']),
           el('button',{class:'btn-ghost', onclick:closeModal},['ביטול']),
           el('button',{class:'btn-primary', onclick:function(){
             var chosenDays = rDayChecks.filter(function(c){return c.checked;}).map(function(c){return c.value;});
