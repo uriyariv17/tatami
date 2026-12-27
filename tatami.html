@@ -976,6 +976,13 @@
     box-shadow:2px 0 5px rgba(0,0,0,0.10);
   }
   thead th.sticky-col{ z-index:3; background:var(--canvas); }
+  /* the name is repeated at the left edge, next to the newest sessions, so the right child is easy to tick */
+  .sticky-left{ position:sticky; left:0; z-index:2; background:var(--paper); box-shadow:-2px 0 5px rgba(0,0,0,0.10); white-space:nowrap; font-weight:700; padding:2px 10px; }
+  thead th.sticky-left{ z-index:3; background:var(--canvas); }
+  td.sticky-left{ font-size:13px; }
+  /* the row under the cursor is clearly highlighted across the whole table */
+  .table-wrap tbody tr:hover td{ background:#FFF3C4; }
+  .table-wrap tbody tr:hover td.sticky-col, .table-wrap tbody tr:hover td.sticky-left{ background:#FFE79A; }
   tbody tr:hover td.sticky-col{ background:#FBFAF6; }
   tbody tr.daycare td.sticky-col{ background:#E1F0DA; }
   tbody tr.daycare:hover td.sticky-col{ background:#D5E9CC; }
@@ -1272,7 +1279,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-27 12:40';
+  var APP_VERSION = '2026-12-27 21:15';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -4632,6 +4639,7 @@
           el('button',{onclick:function(){ removeSession(group.id, d); }},['הסרה'])
         ]) ]);
       }))
+      .concat([ el('th',{class:'sticky-left'},['שם']) ])
     )]);
 
     var tbody = el('tbody',{});
@@ -4697,6 +4705,7 @@
           },[checked ? '✓' : ''])
         ]));
       });
+      cells.push(el('td',{class:'name-cell sticky-left'+(s.isFemale?' name-female':'')},[s.name]));
 
       var row = el('tr',{
         class: (s.status==='out' ? 'dim ' : '') + (s.daycare ? 'daycare' : ''),
