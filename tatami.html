@@ -1279,7 +1279,7 @@
   // Set USE_SHEETS_BACKEND to false to revert to Claude's built-in storage.
   // Bumped every time this file is edited — check this against what Claude
   // says it just gave you, to confirm you're actually running the latest copy.
-  var APP_VERSION = '2026-12-27 21:15';
+  var APP_VERSION = '2026-12-30 20:30';
 
   var USE_SHEETS_BACKEND = true;
   var SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbw3VADMJyWyXnv8_BV4T0KJjhvyV7BlBvgAL6pUCUbxFcgh15JpPYwetpa9DUMpiaqu/exec';
@@ -1868,6 +1868,7 @@
         if (dirtyBack){ fixedAny = true; setTimeout(function(){ showToast('שוחזרו שינויים שלא הספיקו להישמר בפעם הקודמת.'); }, 600); }
         try{ if (ensureYouthDiscount()){ fixedAny = true; } }catch(e){}
         try{ if (ensureDaycareRule()){ fixedAny = true; } }catch(e){}
+        try{ if (ensureMerchSoldOut()){ fixedAny = true; } }catch(e){}
         if (fixedAny){ saveData(); }
         setTimeout(attRecover, 300);
       }
@@ -7386,6 +7387,15 @@
     f.youthDiscount = { enabled:true, label:'נרשם בפעם הראשונה (הנחה של 50 אחוז)', url:YOUTH_DISC_URL, groupIds:ids };
     return true;
   }
+  // one-time, additive: sweatshirts are out of stock right now, so they are hidden from the clothing order form (tick/untick "אזל מהמלאי" on the item to change it)
+  function ensureMerchSoldOut(){
+    var r = state.forms.find(function(x){ return x.id === 'forms_cfg'; }); if (!r || !r.config || !r.config.forms || !r.config.forms.merch) return false;
+    var cfg = r.config; cfg.flags = cfg.flags || {}; if (cfg.flags.merchSoldOutInit) return false;
+    var changed = false;
+    (cfg.forms.merch.questions || []).forEach(function(q){ if (q.type !== 'products') return; (q.products || []).forEach(function(pr){ if (/סווטשירט|סוואטשרט|סווטשרט|סווצ'?ר|קפוצ|sweat|hood/i.test(pr.name || '') && !pr.soldOut){ pr.soldOut = true; changed = true; } }); });
+    cfg.flags.merchSoldOutInit = true;
+    return true;
+  }
   // one-time, additive: the "is the child in an after-school program?" question is hidden when the parent says the child is in grade 4 or higher
   function ensureDaycareRule(){
     var r = state.forms.find(function(x){ return x.id === 'forms_cfg'; }); if (!r || !r.config || !r.config.forms) return false;
@@ -8174,6 +8184,7 @@
           iconBtn('מחיקת הפריט', '🗑', function(){ openConfirm('למחוק את הפריט "' + (pr.name || '') + '"?', function(){ editForms(function(){ q.products.splice(q.products.indexOf(pr), 1); }); }, 'מחיקה'); })
         ]),
         fField('מידות (מופרדות בפסיק; אם אין מידות, השאר ריק)', fInput((pr.sizes || []).join(', '), function(v){ editForms(function(){ pr.sizes = v.split(/[,\n،]/).map(function(x){ return x.trim(); }).filter(Boolean); }); }, { placeholder:'4, 6, 8, 10, S, M, L' })),
+        fCheck('אזל מהמלאי: להסתיר את הפריט מהטופס', !!pr.soldOut, function(v){ editForms(function(){ pr.soldOut = !!v; }); }),
         el('div', { class:'fhint' }, [ validUrl(pr.url) ? '✓ קישור התשלום מוגדר' : 'את קישור התשלום של הפריט מגדירים בשלב 2 ("לאן ממשיכים").' ])
       ]));
     });
